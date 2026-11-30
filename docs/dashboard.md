@@ -283,10 +283,11 @@ curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
   longer), so a hosted relay can sleep between pushes. Both take 2 to 900
   seconds, and the idle one is never shorter. A page counts as open while its
   live socket is connected (`Dashboard.Relay.OpenPages`), which needs a
-  sign-in where there is a password. The host learns of a page opened only at its next push, so a page
-  opened after a quiet spell shows a push up to five minutes old until then;
-  the page's footer says so. Setting both to 5 pushes every 5 seconds always.
-  Refusals name their reason and echo nothing that was sent.
+  sign-in where there is a password. The host learns of a page opened only at
+  its next push, so a page opened after a quiet spell shows a push up to five
+  minutes old until then; the page's footer says so. Setting both to 5 pushes
+  every 5 seconds always. Refusals name their reason and echo nothing that was
+  sent.
 - The latest push is kept in memory only (`Dashboard.Relay.Inbox`); a restart
   empties it until the next push. The page reads it every second
   (`GRM_DASHBOARD_INTERVAL_MS` does not apply), and "updated" is when the push
