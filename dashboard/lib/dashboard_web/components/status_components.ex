@@ -123,6 +123,29 @@ defmodule DashboardWeb.StatusComponents do
   defp verdict_icon(:waiting), do: :waiting
   defp verdict_icon(:attention), do: :problem
 
+  attr :open, :integer, required: true, doc: "seconds between pushes while a page is open"
+  attr :idle, :integer, required: true, doc: "seconds between pushes otherwise"
+
+  def push_cadence(%{open: same, idle: same} = assigns) do
+    ~H"""
+    <p id="relay-cadence">The host pushes every {in_words(@open)}.</p>
+    """
+  end
+
+  def push_cadence(assigns) do
+    ~H"""
+    <p id="relay-cadence">
+      The host pushes every {in_words(@open)} while a page like this one is open
+      and every {in_words(@idle)} otherwise, so a page just opened can be up to {in_words(@idle)} old until the next push.
+    </p>
+    """
+  end
+
+  # Push intervals are whole seconds from 2 to 900 (`Dashboard.Relay`).
+  defp in_words(seconds) when seconds < 60 or rem(seconds, 60) != 0, do: "#{seconds} seconds"
+  defp in_words(60), do: "1 minute"
+  defp in_words(seconds), do: "#{div(seconds, 60)} minutes"
+
   attr :snapshot, Snapshot, required: true
 
   def no_reading(%{snapshot: %Snapshot{error: nil}} = assigns) do

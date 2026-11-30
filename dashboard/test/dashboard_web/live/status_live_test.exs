@@ -513,6 +513,32 @@ defmodule DashboardWeb.StatusLiveTest do
       assert eventually(fn -> not OpenPages.any?() end)
     end
 
+    test "says how often the host pushes, and why a page just opened can be older",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               "#relay-cadence",
+               "every 5 seconds while a page like this one is open and every 5 minutes otherwise"
+             )
+
+      assert has_element?(view, "#relay-cadence", "up to 5 minutes old")
+    end
+
+    test "states the cadence in words, and once when it never changes" do
+      cadence = fn assigns ->
+        render_component(&DashboardWeb.StatusComponents.push_cadence/1, assigns)
+      end
+
+      assert cadence.(open: 5, idle: 5) =~ "The host pushes every 5 seconds."
+      refute cadence.(open: 5, idle: 5) =~ "otherwise"
+      assert cadence.(open: 90, idle: 120) =~ "every 90 seconds while"
+      assert cadence.(open: 90, idle: 120) =~ "every 2 minutes otherwise"
+      assert cadence.(open: 30, idle: 60) =~ "every 1 minute otherwise"
+      assert cadence.(open: 2, idle: 900) =~ "up to 15 minutes old"
+    end
+
     test "keeps the last push and turns stale when pushes stop",
          %{conn: conn, inbox: inbox, poller: poller} do
       now = System.system_time(:second)

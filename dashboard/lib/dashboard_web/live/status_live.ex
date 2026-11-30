@@ -20,7 +20,7 @@ defmodule DashboardWeb.StatusLive do
 
   on_mount {DashboardWeb.ViewerAuth, :require_viewer}
 
-  alias Dashboard.{Overview, Snapshot}
+  alias Dashboard.{Overview, Relay, Snapshot}
   alias Dashboard.Relay.OpenPages
 
   @tick_ms 1_000
@@ -40,8 +40,15 @@ defmodule DashboardWeb.StatusLive do
      socket
      |> assign(:page_title, "Runner host")
      |> assign(:now, System.system_time(:second))
-     |> assign(:snapshot, snapshot)}
+     |> assign(:snapshot, snapshot)
+     |> assign(:cadence, cadence(snapshot))}
   end
+
+  # How often the host is asked to push: with a page open, and without.
+  defp cadence(%Snapshot{relay: true}),
+    do: %{open: Relay.interval_seconds(), idle: Relay.idle_interval_seconds()}
+
+  defp cadence(%Snapshot{}), do: nil
 
   @impl true
   def handle_info({:snapshot, %Snapshot{} = snapshot}, socket) do
@@ -126,6 +133,7 @@ defmodule DashboardWeb.StatusLive do
           document the runner host last pushed; this page cannot reach the host.
           Listens on this machine only.
         </p>
+        <.push_cadence :if={@cadence} open={@cadence.open} idle={@cadence.idle} />
       </footer>
     </div>
     """
