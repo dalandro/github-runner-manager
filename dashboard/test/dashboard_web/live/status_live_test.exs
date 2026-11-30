@@ -531,7 +531,7 @@ defmodule DashboardWeb.StatusLiveTest do
         render_component(&DashboardWeb.StatusComponents.push_cadence/1, assigns)
       end
 
-      assert cadence.(open: 5, idle: 5) =~ "The host pushes every 5 seconds."
+      assert cadence.(open: 5, idle: 5) =~ "The relay asks the host for a push every 5 seconds."
       refute cadence.(open: 5, idle: 5) =~ "otherwise"
       assert cadence.(open: 90, idle: 120) =~ "every 90 seconds while"
       assert cadence.(open: 90, idle: 120) =~ "every 2 minutes otherwise"

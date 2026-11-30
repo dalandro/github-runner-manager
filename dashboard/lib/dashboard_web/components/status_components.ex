@@ -128,14 +128,14 @@ defmodule DashboardWeb.StatusComponents do
 
   def push_cadence(%{open: same, idle: same} = assigns) do
     ~H"""
-    <p id="relay-cadence">The host pushes every {in_words(@open)}.</p>
+    <p id="relay-cadence">The relay asks the host for a push every {in_words(@open)}.</p>
     """
   end
 
   def push_cadence(assigns) do
     ~H"""
     <p id="relay-cadence">
-      The host pushes every {in_words(@open)} while a page like this one is open
+      The relay asks the host for a push every {in_words(@open)} while a page like this one is open
       and every {in_words(@idle)} otherwise, so a page just opened can be up to {in_words(@idle)} old until the next push.
     </p>
     """
