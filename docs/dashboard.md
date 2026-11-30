@@ -281,9 +281,9 @@ curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
   is open, N is `GRM_RELAY_INTERVAL_SECONDS` (default 5); otherwise it is
   `GRM_RELAY_IDLE_INTERVAL_SECONDS` (default 300, or the interval when that is
   longer), so a hosted relay can sleep between pushes. Both take 2 to 900
-  seconds, and the idle one is never shorter. A page counts as open while its live socket is connected
-  (`Dashboard.Relay.OpenPages`), which needs a sign-in where there is a
-  password. The host learns of a page opened only at its next push, so a page
+  seconds, and the idle one is never shorter. A page counts as open while its
+  live socket is connected (`Dashboard.Relay.OpenPages`), which needs a
+  sign-in where there is a password. The host learns of a page opened only at its next push, so a page
   opened after a quiet spell shows a push up to five minutes old until then;
   the page's footer says so. Setting both to 5 pushes every 5 seconds always.
   Refusals name their reason and echo nothing that was sent.
@@ -302,8 +302,9 @@ curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
   rate-limited ([hosted relay](relay.md#security)).
 
 The relay modules: `Dashboard.Relay` (settings, push cadence, staleness),
-`Dashboard.Relay.Ingest` (token and order decisions, pure), `Dashboard.Relay.Inbox`,
-`Dashboard.Relay.OpenPages`, `Dashboard.Source.Relay`, `DashboardWeb.IngestController`, and for the viewer password and rate limits
+`Dashboard.Relay.Ingest` (token and order decisions, pure),
+`Dashboard.Relay.Inbox`, `Dashboard.Relay.OpenPages`, `Dashboard.Source.Relay`,
+`DashboardWeb.IngestController`, and for the viewer password and rate limits
 `DashboardWeb.RelayLogin`, `DashboardWeb.Plugs.RelayLogin`,
 `Dashboard.Relay.Throttle` and `Dashboard.Relay.Limiter`.
 
