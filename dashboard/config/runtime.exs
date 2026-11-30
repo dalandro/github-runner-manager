@@ -57,6 +57,8 @@ if config_env() != :test do
         config :dashboard, :relay,
           push_tokens: System.get_env("GRM_RELAY_PUSH_TOKENS"),
           interval_seconds: String.to_integer(System.get_env("GRM_RELAY_INTERVAL_SECONDS", "5")),
+          idle_interval_seconds:
+            String.to_integer(System.get_env("GRM_RELAY_IDLE_INTERVAL_SECONDS", "300")),
           public_host: public_host,
           viewer_password: System.get_env("GRM_RELAY_VIEWER_PASSWORD"),
           fly_app: System.get_env("FLY_APP_NAME")

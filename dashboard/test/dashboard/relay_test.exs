@@ -50,6 +50,12 @@ defmodule Dashboard.RelayTest do
         end
       end
     end
+
+    test "names the setting it checks" do
+      assert_raise ArgumentError, ~r/GRM_RELAY_IDLE_INTERVAL_SECONDS/, fn ->
+        Relay.check_interval!(901, "GRM_RELAY_IDLE_INTERVAL_SECONDS")
+      end
+    end
   end
 
   describe "parse_public_host!/1" do
@@ -103,7 +109,10 @@ defmodule Dashboard.RelayTest do
       Application.put_env(
         :dashboard,
         :relay,
-        [push_tokens: @token, interval_seconds: 5] ++ settings
+        Keyword.merge(
+          [push_tokens: @token, interval_seconds: 5, idle_interval_seconds: 300],
+          settings
+        )
       )
     end
 
@@ -133,6 +142,17 @@ defmodule Dashboard.RelayTest do
                    &Relay.check_boot!/0
     end
 
+    test "an idle interval is valid and never shorter than the interval" do
+      relay(idle_interval_seconds: 1)
+      assert_raise ArgumentError, ~r/GRM_RELAY_IDLE_INTERVAL_SECONDS/, &Relay.check_boot!/0
+
+      relay(interval_seconds: 10, idle_interval_seconds: 5)
+      assert_raise ArgumentError, ~r/GRM_RELAY_IDLE_INTERVAL_SECONDS/, &Relay.check_boot!/0
+
+      relay(interval_seconds: 5, idle_interval_seconds: 5)
+      assert Relay.check_boot!() == :ok
+    end
+
     test "a loopback relay needs no password, and takes one" do
       relay([])
       assert Relay.check_boot!() == :ok
@@ -141,6 +161,23 @@ defmodule Dashboard.RelayTest do
       relay(viewer_password: String.duplicate("p", 24))
       assert Relay.check_boot!() == :ok
       assert Relay.login_required?() and not Relay.public?()
+    end
+  end
+
+  describe "next_push_seconds/1" do
+    setup do
+      Application.put_env(:dashboard, :relay,
+        push_tokens: @token,
+        interval_seconds: 5,
+        idle_interval_seconds: 300
+      )
+
+      on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
+    end
+
+    test "is the interval while a page is open, and the idle interval otherwise" do
+      assert Relay.next_push_seconds(true) == 5
+      assert Relay.next_push_seconds(false) == 300
     end
   end
 
