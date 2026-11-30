@@ -531,12 +531,21 @@ defmodule DashboardWeb.StatusLiveTest do
         render_component(&DashboardWeb.StatusComponents.push_cadence/1, assigns)
       end
 
-      assert cadence.(open: 5, idle: 5) =~ "The relay asks the host for a push every 5 seconds."
-      refute cadence.(open: 5, idle: 5) =~ "otherwise"
-      assert cadence.(open: 90, idle: 120) =~ "every 90 seconds while"
-      assert cadence.(open: 90, idle: 120) =~ "every 2 minutes otherwise"
-      assert cadence.(open: 30, idle: 60) =~ "every 1 minute otherwise"
-      assert cadence.(open: 2, idle: 900) =~ "up to 15 minutes old"
+      assert cadence.(interval_seconds: 5, idle_interval_seconds: 5) =~
+               "The relay asks the host for a push every 5 seconds."
+
+      refute cadence.(interval_seconds: 5, idle_interval_seconds: 5) =~ "otherwise"
+
+      assert cadence.(interval_seconds: 90, idle_interval_seconds: 120) =~
+               "every 90 seconds while"
+
+      assert cadence.(interval_seconds: 90, idle_interval_seconds: 120) =~
+               "every 2 minutes otherwise"
+
+      assert cadence.(interval_seconds: 30, idle_interval_seconds: 60) =~
+               "every 1 minute otherwise"
+
+      assert cadence.(interval_seconds: 2, idle_interval_seconds: 900) =~ "up to 15 minutes old"
     end
 
     test "keeps the last push and turns stale when pushes stop",

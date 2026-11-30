@@ -46,7 +46,10 @@ defmodule DashboardWeb.StatusLive do
 
   # How often the host is asked to push: with a page open, and without.
   defp cadence(%Snapshot{relay: true}),
-    do: %{open: Relay.interval_seconds(), idle: Relay.idle_interval_seconds()}
+    do: %{
+      interval_seconds: Relay.interval_seconds(),
+      idle_interval_seconds: Relay.idle_interval_seconds()
+    }
 
   defp cadence(%Snapshot{}), do: nil
 
@@ -133,7 +136,11 @@ defmodule DashboardWeb.StatusLive do
           document the runner host last pushed; this page cannot reach the host.
           Listens on this machine only.
         </p>
-        <.push_cadence :if={@cadence} open={@cadence.open} idle={@cadence.idle} />
+        <.push_cadence
+          :if={@cadence}
+          interval_seconds={@cadence.interval_seconds}
+          idle_interval_seconds={@cadence.idle_interval_seconds}
+        />
       </footer>
     </div>
     """
