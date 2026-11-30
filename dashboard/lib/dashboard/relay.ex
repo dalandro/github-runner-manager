@@ -22,8 +22,8 @@ defmodule Dashboard.Relay do
     * `:interval_seconds` - `GRM_RELAY_INTERVAL_SECONDS`, how often the host
       is asked to push while a board page is open (default 5).
     * `:idle_interval_seconds` - `GRM_RELAY_IDLE_INTERVAL_SECONDS`, how often
-      while none is (default 300), so the machine can sleep between pushes;
-      never shorter than the interval. See `next_push_seconds/1`.
+      while none is, so the machine can sleep between pushes; never shorter
+      than the interval. Unset, it is 300, or the interval when that is longer. See `next_push_seconds/1`.
     * `:public_host` - `GRM_RELAY_PUBLIC_HOST`, the one name the relay is
       served under on the internet (such as `<your-app-name>.fly.dev`); unset,
       loopback only.
@@ -37,6 +37,7 @@ defmodule Dashboard.Relay do
   @min_token_length 32
   @min_password_length 16
   @interval_range 2..900
+  @default_idle_interval_seconds 300
 
   @doc "Whether this dashboard runs as a relay."
   @spec enabled?() :: boolean()
@@ -149,10 +150,18 @@ defmodule Dashboard.Relay do
   @spec interval_seconds() :: pos_integer()
   def interval_seconds, do: check_interval!(setting(:interval_seconds))
 
-  @doc "Seconds between pushes while no page is open. Raises on an invalid setting."
+  @doc """
+  Seconds between pushes while no page is open: the setting, else
+  #{@default_idle_interval_seconds} or the interval when that is longer. Raises
+  on an invalid setting.
+  """
   @spec idle_interval_seconds() :: pos_integer()
-  def idle_interval_seconds,
-    do: check_interval!(setting(:idle_interval_seconds), "GRM_RELAY_IDLE_INTERVAL_SECONDS")
+  def idle_interval_seconds do
+    case setting(:idle_interval_seconds) do
+      nil -> max(@default_idle_interval_seconds, interval_seconds())
+      seconds -> check_interval!(seconds, "GRM_RELAY_IDLE_INTERVAL_SECONDS")
+    end
+  end
 
   @doc """
   Seconds the host is told to wait before its next push: the interval while

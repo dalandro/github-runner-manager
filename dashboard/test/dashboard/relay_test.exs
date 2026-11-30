@@ -153,6 +153,16 @@ defmodule Dashboard.RelayTest do
       assert Relay.check_boot!() == :ok
     end
 
+    test "an unset idle interval is five minutes, or the interval when that is longer" do
+      relay(idle_interval_seconds: nil)
+      assert Relay.check_boot!() == :ok
+      assert Relay.idle_interval_seconds() == 300
+
+      relay(interval_seconds: 600, idle_interval_seconds: nil)
+      assert Relay.check_boot!() == :ok
+      assert Relay.idle_interval_seconds() == 600
+    end
+
     test "a loopback relay needs no password, and takes one" do
       relay([])
       assert Relay.check_boot!() == :ok
