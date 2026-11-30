@@ -23,7 +23,8 @@ defmodule Dashboard.Relay do
       is asked to push while a board page is open (default 5).
     * `:idle_interval_seconds` - `GRM_RELAY_IDLE_INTERVAL_SECONDS`, how often
       while none is, so the machine can sleep between pushes; never shorter
-      than the interval. Unset, it is 300, or the interval when that is longer. See `next_push_seconds/1`.
+      than the interval. Unset, it is 300, or the interval when that is
+      longer. See `next_push_seconds/1`.
     * `:public_host` - `GRM_RELAY_PUBLIC_HOST`, the one name the relay is
       served under on the internet (such as `<your-app-name>.fly.dev`); unset,
       loopback only.
@@ -48,6 +49,8 @@ defmodule Dashboard.Relay do
   def check_boot! do
     if enabled?() do
       push_tokens()
+      interval_seconds()
+      idle_interval_seconds()
       viewer_password()
 
       cond do
