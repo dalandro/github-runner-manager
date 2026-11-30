@@ -1,9 +1,10 @@
 defmodule Dashboard.Relay.OpenPages do
   @moduledoc """
   The board pages open on a relay. A page's process opens itself once its
-  live socket connects, so only a signed-in viewer counts, and is dropped when
-  the process ends: the tab closed, the phone locked, the socket dropped. A
-  `Registry`, because it drops a page by itself when the process ends.
+  live socket connects, so on a relay with a viewer password only a signed-in
+  viewer counts, and is dropped when the process ends: the tab closed, the
+  phone locked, the socket dropped. A `Registry`, because it drops a page by
+  itself when the process ends.
 
   The reply to a push asks for the next one sooner while any page is open
   (`Dashboard.Relay.next_push_seconds/1`).
