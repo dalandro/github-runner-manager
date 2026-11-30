@@ -183,9 +183,10 @@ secrets. Run them from a checkout of this repository on any machine with
     password (any user name) and add the page to the home screen.
 
 12. Check the stale banner, on the runner host with the board open on the
-    phone. First wait until the board says "updated" a few seconds ago: the
-    host learns of the open page only at its next push, up to 5 minutes
-    after the page opened. Then stop the pusher, wait, and start it again.
+    phone. First wait until the board updates every few seconds: the host
+    learns of the open page only at its next push, up to 5 minutes after the
+    page opened, and only the push after that one comes 5 seconds later.
+    Then stop the pusher, wait, and start it again.
 
     ```bash
     systemctl --user stop grm-relay-push
