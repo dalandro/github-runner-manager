@@ -11,8 +11,9 @@ defmodule DashboardWeb.IngestController do
   client, as a wrong viewer password does, and a locked-out client's guesses
   get 429. A right token is never counted or refused for others' guesses:
   the token is too long to guess, and the board must not go stale. The reply to a
-  good push is the number of seconds until the next one; a refusal names its
-  reason and echoes nothing that was sent.
+  good push is the number of seconds until the next one, shorter while a page
+  is open (`Dashboard.Relay.next_push_seconds/1`); a refusal names its reason
+  and echoes nothing that was sent.
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -20,7 +21,7 @@ defmodule DashboardWeb.IngestController do
   import Plug.Conn
 
   alias Dashboard.{Relay, Status}
-  alias Dashboard.Relay.{Inbox, Ingest, Limiter}
+  alias Dashboard.Relay.{Inbox, Ingest, Limiter, OpenPages}
   alias DashboardWeb.Client
 
   # A busy host's document is about 9 KB; a push is never near this.
@@ -57,9 +58,11 @@ defmodule DashboardWeb.IngestController do
   end
 
   defp offer(conn, body) do
+    next_push_seconds = Relay.next_push_seconds(OpenPages.any?())
+
     with {:ok, status} <- Status.decode(body),
-         :ok <- Inbox.offer(Inbox, status, System.system_time(:second)) do
-      json(conn, %{next_push_seconds: Relay.interval_seconds()})
+         :ok <- Inbox.offer(Inbox, status, System.system_time(:second), next_push_seconds) do
+      json(conn, %{next_push_seconds: next_push_seconds})
     else
       {:error, reason} -> refuse(conn, reason)
     end

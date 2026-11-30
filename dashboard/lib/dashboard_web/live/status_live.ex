@@ -9,6 +9,9 @@ defmodule DashboardWeb.StatusLive do
   `Dashboard.JobDetails`; the page keeps no state of its own and handles no
   events from the browser. A job's detail view is rendered with the board and
   opened by the browser itself (a popover), so opening one sends nothing.
+
+  On a relay, a connected page counts as open (`Dashboard.Relay.OpenPages`)
+  for as long as it lives, so the host is asked to push more often.
   """
 
   use DashboardWeb, :live_view
@@ -18,6 +21,7 @@ defmodule DashboardWeb.StatusLive do
   on_mount {DashboardWeb.ViewerAuth, :require_viewer}
 
   alias Dashboard.{Overview, Snapshot}
+  alias Dashboard.Relay.OpenPages
 
   @tick_ms 1_000
 
@@ -29,11 +33,14 @@ defmodule DashboardWeb.StatusLive do
       :timer.send_interval(@tick_ms, :tick)
     end
 
+    snapshot = Dashboard.snapshot()
+    if snapshot.relay and connected?(socket), do: OpenPages.open()
+
     {:ok,
      socket
      |> assign(:page_title, "Runner host")
      |> assign(:now, System.system_time(:second))
-     |> assign(:snapshot, Dashboard.snapshot())}
+     |> assign(:snapshot, snapshot)}
   end
 
   @impl true

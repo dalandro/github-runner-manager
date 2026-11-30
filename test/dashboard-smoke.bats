@@ -130,7 +130,8 @@ wait_until_ready() { # <server pid>
   # The token reaches curl through a config on a file descriptor, not argv.
   run curl -sS -w ' %{http_code}' --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
     --data-binary "@$document" "http://127.0.0.1:$port/ingest"
-  [ "$output" = '{"next_push_seconds":5} 200' ]
+  # No page is open, so the host is asked to push again in five minutes.
+  [ "$output" = '{"next_push_seconds":300} 200' ]
   # The page reads the relay's inbox every second.
   wait_for page_has 'org/mobile-app'
   page_has 'cannot reach the host'

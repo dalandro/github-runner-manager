@@ -1,15 +1,22 @@
 defmodule Dashboard.Relay.Ingest do
   @moduledoc """
   The two decisions about a push, as pure functions: may this request push
-  (`authorize/2`), and does its document replace the last one (`accept/3`).
+  (`authorize/2`), and does its document replace the last one (`accept/4`).
   `DashboardWeb.IngestController` wires them to the request and
   `Dashboard.Relay.Inbox`.
   """
 
   alias Dashboard.Status
 
-  @typedoc "The latest accepted push and when it arrived (epoch seconds)."
-  @type latest :: %{status: Status.t(), received_at: non_neg_integer()}
+  @typedoc """
+  The latest accepted push, when it arrived (epoch seconds), and how many
+  seconds the host was told to wait before the next.
+  """
+  @type latest :: %{
+          status: Status.t(),
+          received_at: non_neg_integer(),
+          next_push_seconds: pos_integer()
+        }
 
   # After this long without an accepted push, an older document is taken as
   # the host's clock having stepped back, not as a replay.
@@ -43,16 +50,18 @@ defmodule Dashboard.Relay.Ingest do
   end
 
   @doc """
-  The new latest push, or `{:error, :older}` when the document was generated
+  The new latest push, received at `now` with the host told to push again in
+  `next_push_seconds`, or `{:error, :older}` when the document was generated
   before the last accepted one (a replay, or pushes overtaking each other).
   An older document is accepted once the last push is over ten minutes old:
   the host's clock may have stepped back.
   """
-  @spec accept(latest() | nil, Status.t(), non_neg_integer()) ::
+  @spec accept(latest() | nil, Status.t(), non_neg_integer(), pos_integer()) ::
           {:ok, latest()} | {:error, :older}
-  def accept(%{status: last, received_at: at}, %Status{} = status, now)
+  def accept(%{status: last, received_at: at}, %Status{} = status, now, _next_push_seconds)
       when status.generated_at < last.generated_at and now - at <= @clock_step_seconds,
       do: {:error, :older}
 
-  def accept(_latest, %Status{} = status, now), do: {:ok, %{status: status, received_at: now}}
+  def accept(_latest, %Status{} = status, now, next_push_seconds),
+    do: {:ok, %{status: status, received_at: now, next_push_seconds: next_push_seconds}}
 end

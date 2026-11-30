@@ -3,7 +3,7 @@ defmodule DashboardWeb.StatusLiveTest do
   use DashboardWeb.ConnCase, async: false
 
   alias Dashboard.{Fixtures, Poller, Snapshot, StubSource}
-  alias Dashboard.Relay.Inbox
+  alias Dashboard.Relay.{Inbox, OpenPages}
 
   # Starts the poller the page reads, with a scripted first result, and waits
   # until that result is in. The long interval keeps it quiet afterwards; tests
@@ -441,10 +441,17 @@ defmodule DashboardWeb.StatusLiveTest do
 
   describe "relay mode" do
     setup do
+      Application.put_env(:dashboard, :relay,
+        push_tokens: String.duplicate("t", 32),
+        interval_seconds: 5,
+        idle_interval_seconds: 300
+      )
+
+      on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
+      start_supervised!(OpenPages)
       inbox = start_supervised!({Inbox, name: nil})
 
-      {snapshot, poller} =
-        start_relay_poller({Dashboard.Source.Relay, inbox: inbox, interval_seconds: 5})
+      {snapshot, poller} = start_relay_poller({Dashboard.Source.Relay, inbox: inbox})
 
       assert %Snapshot{status: nil, error: :no_push_yet} = snapshot
       %{inbox: inbox, poller: poller}
@@ -456,6 +463,15 @@ defmodule DashboardWeb.StatusLiveTest do
       poller = start_supervised!({Poller, source: source, interval: 20, max_backoff: 20})
       assert_receive {:snapshot, %Snapshot{} = snapshot}
       {snapshot, poller}
+    end
+
+    # The registry drops a closed page a moment after its process ends.
+    defp eventually(check, tries \\ 100) do
+      cond do
+        check.() -> true
+        tries == 0 -> false
+        true -> Process.sleep(10) && eventually(check, tries - 1)
+      end
     end
 
     # The poller broadcasts to this test and to the page from its own process;
@@ -472,7 +488,7 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, "#no-reading", "Check that")
       assert has_element?(view, "#relay-footer", "this page cannot reach the host")
 
-      :ok = Inbox.offer(inbox, Fixtures.status(), System.system_time(:second))
+      :ok = Inbox.offer(inbox, Fixtures.status(), System.system_time(:second), 5)
 
       assert_receive {:snapshot, %Snapshot{error: nil}}
       broadcast_done(poller)
@@ -481,15 +497,31 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#freshness", "updated")
     end
 
+    test "a page counts as open while its socket is connected, and no longer once closed",
+         %{conn: conn} do
+      # The first render, before a socket, is no open page.
+      assert conn |> get(~p"/") |> html_response(200) =~ "No report yet"
+      refute OpenPages.any?()
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert OpenPages.any?()
+
+      page = view.pid
+      ref = Process.monitor(page)
+      GenServer.stop(page, :normal)
+      assert_receive {:DOWN, ^ref, :process, ^page, _reason}
+      assert eventually(fn -> not OpenPages.any?() end)
+    end
+
     test "keeps the last push and turns stale when pushes stop",
          %{conn: conn, inbox: inbox, poller: poller} do
       now = System.system_time(:second)
-      :ok = Inbox.offer(inbox, Fixtures.status(), now)
+      :ok = Inbox.offer(inbox, Fixtures.status(), now, 5)
       assert_receive {:snapshot, %Snapshot{error: nil}}
       {:ok, view, _html} = live(conn, ~p"/")
 
       # The same document again, as if it had last arrived an hour ago.
-      :ok = Inbox.offer(inbox, Fixtures.status(), now - 3_600)
+      :ok = Inbox.offer(inbox, Fixtures.status(), now - 3_600, 5)
 
       assert_receive {:snapshot, %Snapshot{error: {:no_push, _at}}}
       broadcast_done(poller)

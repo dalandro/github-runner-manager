@@ -12,10 +12,10 @@ defmodule Dashboard.Relay.InboxTest do
 
     assert Inbox.latest(inbox) == nil
 
-    assert Inbox.offer(inbox, status, 1_000) == :ok
-    assert Inbox.offer(inbox, newer, 1_005) == :ok
-    assert Inbox.offer(inbox, older, 1_006) == {:error, :older}
+    assert Inbox.offer(inbox, status, 1_000, 5) == :ok
+    assert Inbox.offer(inbox, newer, 1_005, 300) == :ok
+    assert Inbox.offer(inbox, older, 1_006, 5) == {:error, :older}
 
-    assert Inbox.latest(inbox) == %{status: newer, received_at: 1_005}
+    assert Inbox.latest(inbox) == %{status: newer, received_at: 1_005, next_push_seconds: 300}
   end
 end

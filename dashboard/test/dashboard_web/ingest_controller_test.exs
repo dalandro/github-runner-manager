@@ -3,7 +3,7 @@ defmodule DashboardWeb.IngestControllerTest do
   # inbox the controller writes to.
   use DashboardWeb.ConnCase, async: false
 
-  alias Dashboard.Relay.{Inbox, Limiter}
+  alias Dashboard.Relay.{Inbox, Limiter, OpenPages}
   alias Dashboard.{Fixtures, Status}
   alias DashboardWeb.IngestController
 
@@ -13,11 +13,13 @@ defmodule DashboardWeb.IngestControllerTest do
   defp relay_mode(context) do
     Application.put_env(:dashboard, :relay,
       push_tokens: "#{@token},#{@old_token}",
-      interval_seconds: 5
+      interval_seconds: 5,
+      idle_interval_seconds: 300
     )
 
     on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
     start_supervised!(Inbox)
+    start_supervised!(OpenPages)
     # Most tests push several times in a row; the rate limit has its own.
     start_supervised!({Limiter, name: Limiter.viewers()})
 
@@ -43,10 +45,23 @@ defmodule DashboardWeb.IngestControllerTest do
     test "accepts a status document and says when to push next", %{conn: conn} do
       conn = push_document(conn, demo_document())
 
-      assert json_response(conn, 200) == %{"next_push_seconds" => 5}
-      assert %{status: %Status{} = status, received_at: at} = Inbox.latest(Inbox)
+      assert json_response(conn, 200) == %{"next_push_seconds" => 300}
+
+      assert %{status: %Status{} = status, received_at: at, next_push_seconds: 300} =
+               Inbox.latest(Inbox)
+
       assert status == Fixtures.status()
       assert_in_delta at, System.system_time(:second), 5
+    end
+
+    test "asks for the next push sooner while a page is open", %{conn: conn} do
+      # This test's process stands in for an open page.
+      :ok = OpenPages.open()
+
+      conn = push_document(conn, demo_document())
+
+      assert json_response(conn, 200) == %{"next_push_seconds" => 5}
+      assert %{next_push_seconds: 5} = Inbox.latest(Inbox)
     end
 
     test "accepts every configured token, for rotation", %{conn: conn} do
