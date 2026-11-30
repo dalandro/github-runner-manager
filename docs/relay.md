@@ -4,10 +4,12 @@ The hosted relay is the dashboard in [relay mode](dashboard.md#relay-mode)
 on the internet, so a phone can see the board without a private network. The
 runner host pushes its public status out ([`bin/grm-relay-push`](relay-push.md));
 the relay never reaches the host. `dashboard/Dockerfile` builds it and
-`dashboard/fly.toml.example` runs it on Fly.io: one small machine. The host
-pushes every few seconds, so the machine stays up while the host does; it
-suspends only once pushes and visits stop (the host is off or offline) and
-wakes on the next request.
+`dashboard/fly.toml.example` runs it on Fly.io: one small machine. The relay
+sets the pace: it asks the host for a push every 5 seconds while a board page
+is open and every 5 minutes otherwise
+([relay mode](dashboard.md#relay-mode)). So the machine can suspend between
+pushes while nobody looks, and wakes on the next push or visit; a page opened
+then shows a push up to 5 minutes old until the next one arrives.
 
 ```mermaid
 flowchart LR
@@ -74,7 +76,8 @@ and from Fly secrets (the other three).
   - Fly's proxy caps the machine at 50 requests in flight
     (`fly.toml.example`); an open board's live socket counts as one.
 - **Live socket.** With a viewer password it refuses to connect without a
-  sign-in, so nobody without the password can hold connections open.
+  sign-in, so nobody without the password can hold connections open, or
+  count as an open page and so keep the host pushing every 5 seconds.
 - **Client address.** `Fly-Client-IP`, read only with a public name on a Fly
   machine (Fly sets `FLY_APP_NAME` there); anywhere else, the image included
   when run elsewhere, anyone could send it. Without a usable one the
@@ -180,7 +183,9 @@ secrets. Run them from a checkout of this repository on any machine with
     password (any user name) and add the page to the home screen.
 
 12. Check the stale banner, on the runner host with the board open on the
-    phone: stop the pusher, wait, and start it again.
+    phone. First wait until the board says "updated" a few seconds ago: the
+    host learns of the open page only at its next push, up to 5 minutes
+    after the page opened. Then stop the pusher, wait, and start it again.
 
     ```bash
     systemctl --user stop grm-relay-push
@@ -248,7 +253,10 @@ None of this has run on Fly. In particular:
 - Slow-request resistance rests on Fly's proxy and its request cap.
 - Whether the phone's password manager fills the browser's basic-auth
   prompt; some only fill login forms, and then the password is typed in.
-- What one always-up machine costs: with pushes every 5 s it rarely suspends.
-  A longer `GRM_RELAY_INTERVAL_SECONDS` (up to 300 on the host's side) makes
-  the board staler without making the machine sleep: Fly suspends only after
-  several idle minutes.
+- What the machine costs, and whether it sleeps between pushes. Fly's proxy
+  checks every few minutes and suspends a lone machine that has no traffic
+  ([autostop reference](https://docs.fly.io/reference/fly-proxy-autostop-autostart/)),
+  so with a push every 5 minutes and no page open it should be asleep most of
+  the time; with a page open, the page's live socket and pushes every 5 s
+  keep it up (at most about $2.19 a month running all the time, by
+  [Fly's price list](https://fly.io/docs/about/pricing/) as read 2026-11-19).
