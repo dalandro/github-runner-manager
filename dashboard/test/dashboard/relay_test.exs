@@ -37,16 +37,16 @@ defmodule Dashboard.RelayTest do
     end
   end
 
-  describe "check_interval!/1" do
+  describe "check_interval!/2" do
     test "takes whole seconds from 2 to 900" do
-      assert Relay.check_interval!(2) == 2
-      assert Relay.check_interval!(900) == 900
+      assert Relay.check_interval!(2, "GRM_RELAY_INTERVAL_SECONDS") == 2
+      assert Relay.check_interval!(900, "GRM_RELAY_INTERVAL_SECONDS") == 900
     end
 
     test "refuses anything else" do
       for interval <- [1, 901, 0, -5, 2.5, "5", nil] do
         assert_raise ArgumentError, ~r/GRM_RELAY_INTERVAL_SECONDS/, fn ->
-          Relay.check_interval!(interval)
+          Relay.check_interval!(interval, "GRM_RELAY_INTERVAL_SECONDS")
         end
       end
     end

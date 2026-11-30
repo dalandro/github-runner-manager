@@ -151,7 +151,8 @@ defmodule Dashboard.Relay do
 
   @doc "Seconds between pushes, as told to the host. Raises on an invalid setting."
   @spec interval_seconds() :: pos_integer()
-  def interval_seconds, do: check_interval!(setting(:interval_seconds))
+  def interval_seconds,
+    do: check_interval!(setting(:interval_seconds), "GRM_RELAY_INTERVAL_SECONDS")
 
   @doc """
   Seconds between pushes while no page is open: the setting, else
@@ -213,8 +214,6 @@ defmodule Dashboard.Relay do
   otherwise, naming `setting`.
   """
   @spec check_interval!(term(), String.t()) :: pos_integer()
-  def check_interval!(seconds, setting \\ "GRM_RELAY_INTERVAL_SECONDS")
-
   def check_interval!(seconds, _setting)
       when is_integer(seconds) and seconds in @interval_range,
       do: seconds
