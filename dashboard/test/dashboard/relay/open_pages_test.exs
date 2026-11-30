@@ -3,6 +3,8 @@ defmodule Dashboard.Relay.OpenPagesTest do
 
   alias Dashboard.Relay.OpenPages
 
+  import Dashboard.Eventually
+
   setup context do
     pages = Module.concat(__MODULE__, "#{context.test}")
     start_supervised!({OpenPages, name: pages})
@@ -22,15 +24,6 @@ defmodule Dashboard.Relay.OpenPagesTest do
 
     assert_receive :opened
     page
-  end
-
-  # The registry drops a page once it sees the process end, a moment later.
-  defp eventually(check, tries \\ 100) do
-    cond do
-      check.() -> true
-      tries == 0 -> false
-      true -> Process.sleep(10) && eventually(check, tries - 1)
-    end
   end
 
   test "none is open until a page opens", %{pages: pages} do

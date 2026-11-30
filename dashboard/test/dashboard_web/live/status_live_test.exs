@@ -5,6 +5,8 @@ defmodule DashboardWeb.StatusLiveTest do
   alias Dashboard.{Fixtures, Poller, Snapshot, StubSource}
   alias Dashboard.Relay.{Inbox, OpenPages}
 
+  import Dashboard.Eventually
+
   # Starts the poller the page reads, with a scripted first result, and waits
   # until that result is in. The long interval keeps it quiet afterwards; tests
   # publish later snapshots themselves.
@@ -463,15 +465,6 @@ defmodule DashboardWeb.StatusLiveTest do
       poller = start_supervised!({Poller, source: source, interval: 20, max_backoff: 20})
       assert_receive {:snapshot, %Snapshot{} = snapshot}
       {snapshot, poller}
-    end
-
-    # The registry drops a closed page a moment after its process ends.
-    defp eventually(check, tries \\ 100) do
-      cond do
-        check.() -> true
-        tries == 0 -> false
-        true -> Process.sleep(10) && eventually(check, tries - 1)
-      end
     end
 
     # The poller broadcasts to this test and to the page from its own process;
