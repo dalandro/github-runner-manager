@@ -176,12 +176,7 @@ defmodule Dashboard.RelayTest do
 
   describe "next_push_seconds/1" do
     setup do
-      Application.put_env(:dashboard, :relay,
-        push_tokens: @token,
-        interval_seconds: 5,
-        idle_interval_seconds: 300
-      )
-
+      relay([])
       on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
     end
 
