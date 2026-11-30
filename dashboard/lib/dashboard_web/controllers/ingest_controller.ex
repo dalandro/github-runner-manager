@@ -7,7 +7,7 @@ defmodule DashboardWeb.IngestController do
   The checks run cheapest first: the token, then one push a second
   (`Dashboard.Relay.Limiter`), then the size (the body is read only after the
   token passed, and at most `@max_bytes` of it), then the schema, then the
-  order (`Dashboard.Relay.Inbox.offer/3`). A wrong token counts against the
+  order (`Dashboard.Relay.Inbox.offer/4`). A wrong token counts against the
   client, as a wrong viewer password does, and a locked-out client's guesses
   get 429. A right token is never counted or refused for others' guesses:
   the token is too long to guess, and the board must not go stale. The reply to a
