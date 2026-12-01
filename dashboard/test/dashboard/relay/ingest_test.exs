@@ -37,7 +37,7 @@ defmodule Dashboard.Relay.IngestTest do
     end
   end
 
-  describe "accept/3" do
+  describe "accept/4" do
     setup do
       status = Fixtures.status()
       %{status: status, generated_at: status.generated_at}
@@ -45,34 +45,39 @@ defmodule Dashboard.Relay.IngestTest do
 
     defp generated(status, at), do: %{status | generated_at: at}
 
-    test "the first push is accepted and stamped with its arrival", %{status: status} do
-      assert Ingest.accept(nil, status, 1_000) == {:ok, %{status: status, received_at: 1_000}}
+    test "the first push is accepted and stamped with its arrival and the wait it was told", %{
+      status: status
+    } do
+      assert Ingest.accept(nil, status, 1_000, 5) ==
+               {:ok, %{status: status, received_at: 1_000, next_push_seconds: 5}}
     end
 
     test "a newer or equally new push replaces the last one", context do
-      last = %{status: context.status, received_at: 1_000}
+      last = %{status: context.status, received_at: 1_000, next_push_seconds: 5}
       newer = generated(context.status, context.generated_at + 5)
 
-      assert Ingest.accept(last, newer, 1_005) == {:ok, %{status: newer, received_at: 1_005}}
+      assert Ingest.accept(last, newer, 1_005, 300) ==
+               {:ok, %{status: newer, received_at: 1_005, next_push_seconds: 300}}
 
-      assert Ingest.accept(last, context.status, 1_001) ==
-               {:ok, %{status: context.status, received_at: 1_001}}
+      assert Ingest.accept(last, context.status, 1_001, 5) ==
+               {:ok, %{status: context.status, received_at: 1_001, next_push_seconds: 5}}
     end
 
     test "an older push is refused while the last one is recent", context do
-      last = %{status: context.status, received_at: 1_000}
+      last = %{status: context.status, received_at: 1_000, next_push_seconds: 5}
       older = generated(context.status, context.generated_at - 1)
 
-      assert Ingest.accept(last, older, 1_005) == {:error, :older}
-      assert Ingest.accept(last, older, 1_600) == {:error, :older}
+      assert Ingest.accept(last, older, 1_005, 5) == {:error, :older}
+      assert Ingest.accept(last, older, 1_600, 5) == {:error, :older}
     end
 
     test "an older push is accepted after ten quiet minutes: the host clock stepped back",
          context do
-      last = %{status: context.status, received_at: 1_000}
+      last = %{status: context.status, received_at: 1_000, next_push_seconds: 5}
       older = generated(context.status, context.generated_at - 3_600)
 
-      assert Ingest.accept(last, older, 1_601) == {:ok, %{status: older, received_at: 1_601}}
+      assert Ingest.accept(last, older, 1_601, 5) ==
+               {:ok, %{status: older, received_at: 1_601, next_push_seconds: 5}}
     end
   end
 end

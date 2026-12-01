@@ -9,6 +9,9 @@ defmodule DashboardWeb.StatusLive do
   `Dashboard.JobDetails`; the page keeps no state of its own and handles no
   events from the browser. A job's detail view is rendered with the board and
   opened by the browser itself (a popover), so opening one sends nothing.
+
+  On a relay, a connected page counts as open (`Dashboard.Relay.OpenPages`)
+  for as long as it lives, so the host is asked to push more often.
   """
 
   use DashboardWeb, :live_view
@@ -17,7 +20,8 @@ defmodule DashboardWeb.StatusLive do
 
   on_mount {DashboardWeb.ViewerAuth, :require_viewer}
 
-  alias Dashboard.{Overview, Snapshot}
+  alias Dashboard.{Overview, Relay, Snapshot}
+  alias Dashboard.Relay.OpenPages
 
   @tick_ms 1_000
 
@@ -29,12 +33,25 @@ defmodule DashboardWeb.StatusLive do
       :timer.send_interval(@tick_ms, :tick)
     end
 
+    snapshot = Dashboard.snapshot()
+    if snapshot.relay and connected?(socket), do: OpenPages.open()
+
     {:ok,
      socket
      |> assign(:page_title, "Runner host")
      |> assign(:now, System.system_time(:second))
-     |> assign(:snapshot, Dashboard.snapshot())}
+     |> assign(:snapshot, snapshot)
+     |> assign(:cadence, cadence(snapshot))}
   end
+
+  # How often the host is asked to push: with a page open, and without.
+  defp cadence(%Snapshot{relay: true}),
+    do: %{
+      interval_seconds: Relay.interval_seconds(),
+      idle_interval_seconds: Relay.idle_interval_seconds()
+    }
+
+  defp cadence(%Snapshot{}), do: nil
 
   @impl true
   def handle_info({:snapshot, %Snapshot{} = snapshot}, socket) do
@@ -119,6 +136,11 @@ defmodule DashboardWeb.StatusLive do
           document the runner host last pushed; this page cannot reach the host.
           Listens on this machine only.
         </p>
+        <.push_cadence
+          :if={@cadence}
+          interval_seconds={@cadence.interval_seconds}
+          idle_interval_seconds={@cadence.idle_interval_seconds}
+        />
       </footer>
     </div>
     """

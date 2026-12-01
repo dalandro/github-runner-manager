@@ -5,7 +5,7 @@ defmodule DashboardWeb.PublicRelayTest do
 
   import ExUnit.CaptureLog
 
-  alias Dashboard.Relay.{Inbox, Limiter}
+  alias Dashboard.Relay.{Inbox, Limiter, OpenPages}
   alias DashboardWeb.{AllowedHosts, RelayLogin, ViewerAuth}
 
   @public_host "relay.example.dev"
@@ -16,11 +16,17 @@ defmodule DashboardWeb.PublicRelayTest do
     Application.put_env(
       :dashboard,
       :relay,
-      [push_tokens: @token, interval_seconds: 5, viewer_password: @password] ++ settings
+      [
+        push_tokens: @token,
+        interval_seconds: 5,
+        idle_interval_seconds: 300,
+        viewer_password: @password
+      ] ++ settings
     )
 
     on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
     start_supervised!(Inbox)
+    start_supervised!(OpenPages)
     start_supervised!({Limiter, name: Limiter.viewers()})
     start_supervised!({Limiter, name: Limiter.pushes(), push_interval_ms: 0})
     Dashboard.subscribe()

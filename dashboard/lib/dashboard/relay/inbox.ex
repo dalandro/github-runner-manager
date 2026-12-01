@@ -2,7 +2,7 @@ defmodule Dashboard.Relay.Inbox do
   @moduledoc """
   The latest accepted push, in memory only: a restart empties it until the
   host pushes again. A process, because pushes arrive on request processes
-  and the poller reads from its own; offering runs `Dashboard.Relay.Ingest.accept/3`
+  and the poller reads from its own; offering runs `Dashboard.Relay.Ingest.accept/4`
   inside the process, so two pushes cannot both pass the order check.
   """
 
@@ -21,11 +21,15 @@ defmodule Dashboard.Relay.Inbox do
   @spec latest(Agent.agent()) :: Ingest.latest() | nil
   def latest(inbox), do: Agent.get(inbox, & &1)
 
-  @doc "Keeps `status`, received at `now`, unless it is older than the latest."
-  @spec offer(Agent.agent(), Status.t(), non_neg_integer()) :: :ok | {:error, :older}
-  def offer(inbox, %Status{} = status, now) do
+  @doc """
+  Keeps `status`, received at `now` with the host told to push again in
+  `next_push_seconds`, unless it is older than the latest.
+  """
+  @spec offer(Agent.agent(), Status.t(), non_neg_integer(), pos_integer()) ::
+          :ok | {:error, :older}
+  def offer(inbox, %Status{} = status, now, next_push_seconds) do
     Agent.get_and_update(inbox, fn latest ->
-      case Ingest.accept(latest, status, now) do
+      case Ingest.accept(latest, status, now, next_push_seconds) do
         {:ok, latest} -> {:ok, latest}
         {:error, :older} -> {{:error, :older}, latest}
       end

@@ -20,7 +20,11 @@ defmodule Dashboard.Relay do
       carry one of them as a bearer token. More than one lets a new token
       overlap the old while it is rotated.
     * `:interval_seconds` - `GRM_RELAY_INTERVAL_SECONDS`, how often the host
-      is asked to push (default 5).
+      is asked to push while a board page is open (default 5).
+    * `:idle_interval_seconds` - `GRM_RELAY_IDLE_INTERVAL_SECONDS`, how often
+      while none is, so the machine can sleep between pushes; never shorter
+      than the interval. Unset, it is 300, or the interval when that is
+      longer. See `next_push_seconds/1`.
     * `:public_host` - `GRM_RELAY_PUBLIC_HOST`, the one name the relay is
       served under on the internet (such as `<your-app-name>.fly.dev`); unset,
       loopback only.
@@ -34,6 +38,7 @@ defmodule Dashboard.Relay do
   @min_token_length 32
   @min_password_length 16
   @interval_range 2..900
+  @default_idle_interval_seconds 300
 
   @doc "Whether this dashboard runs as a relay."
   @spec enabled?() :: boolean()
@@ -45,9 +50,15 @@ defmodule Dashboard.Relay do
     if enabled?() do
       push_tokens()
       interval_seconds()
+      idle_interval_seconds()
       viewer_password()
 
       cond do
+        idle_interval_seconds() < interval_seconds() ->
+          raise ArgumentError,
+                "GRM_RELAY_IDLE_INTERVAL_SECONDS must not be shorter than " <>
+                  "GRM_RELAY_INTERVAL_SECONDS"
+
         public?() and viewer_password() == nil ->
           raise ArgumentError,
                 "GRM_RELAY_PUBLIC_HOST needs GRM_RELAY_VIEWER_PASSWORD: a public relay " <>
@@ -140,7 +151,31 @@ defmodule Dashboard.Relay do
 
   @doc "Seconds between pushes, as told to the host. Raises on an invalid setting."
   @spec interval_seconds() :: pos_integer()
-  def interval_seconds, do: check_interval!(setting(:interval_seconds))
+  def interval_seconds,
+    do: check_interval!(setting(:interval_seconds), "GRM_RELAY_INTERVAL_SECONDS")
+
+  @doc """
+  Seconds between pushes while no page is open: the setting, else
+  #{@default_idle_interval_seconds} or the interval when that is longer. Raises
+  on an invalid setting.
+  """
+  @spec idle_interval_seconds() :: pos_integer()
+  def idle_interval_seconds do
+    case setting(:idle_interval_seconds) do
+      nil -> max(@default_idle_interval_seconds, interval_seconds())
+      seconds -> check_interval!(seconds, "GRM_RELAY_IDLE_INTERVAL_SECONDS")
+    end
+  end
+
+  @doc """
+  Seconds the host is told to wait before its next push: the interval while
+  a board page is open (`Dashboard.Relay.OpenPages`), so the page stays
+  fresh, and the idle interval otherwise, so the machine can sleep between
+  pushes. The host learns of a page opened only at its next push.
+  """
+  @spec next_push_seconds(boolean()) :: pos_integer()
+  def next_push_seconds(true = _page_open?), do: interval_seconds()
+  def next_push_seconds(false = _page_open?), do: idle_interval_seconds()
 
   @doc """
   The tokens in a comma-separated setting. Raises `ArgumentError` when there
@@ -174,14 +209,18 @@ defmodule Dashboard.Relay do
     end
   end
 
-  @doc "The interval if it is whole seconds in #{inspect(@interval_range)}; raises otherwise."
-  @spec check_interval!(term()) :: pos_integer()
-  def check_interval!(seconds) when is_integer(seconds) and seconds in @interval_range,
-    do: seconds
+  @doc """
+  The interval if it is whole seconds in #{inspect(@interval_range)}; raises
+  otherwise, naming `setting`.
+  """
+  @spec check_interval!(term(), String.t()) :: pos_integer()
+  def check_interval!(seconds, _setting)
+      when is_integer(seconds) and seconds in @interval_range,
+      do: seconds
 
-  def check_interval!(seconds) do
+  def check_interval!(seconds, setting) do
     raise ArgumentError,
-          "GRM_RELAY_INTERVAL_SECONDS must be whole seconds from " <>
+          "#{setting} must be whole seconds from " <>
             "#{@interval_range.first} to #{@interval_range.last}, got: #{inspect(seconds)}"
   end
 

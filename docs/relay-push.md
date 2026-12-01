@@ -1,9 +1,10 @@
 # Relay push
 
 `bin/grm-relay-push` sends this host's status to a relay (the dashboard in
-[relay mode](dashboard.md#relay-mode)) every few
-seconds. The host only makes outbound requests: nothing listens, and the
-relay's reply sets the next push time and nothing else. It is in no job's
+[relay mode](dashboard.md#relay-mode)) as often as the relay asks: every 5
+seconds while a board page is open, every 5 minutes otherwise. The host only
+makes outbound requests: nothing listens, and the relay's reply sets the next
+push time and nothing else. It is in no job's
 path and writes no gate state. For a relay on the internet, see the
 [hosted relay](relay.md).
 

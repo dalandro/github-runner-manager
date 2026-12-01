@@ -164,9 +164,7 @@ defmodule Dashboard.PollerTest do
     poller =
       start_supervised!(
         {Poller,
-         source: {Dashboard.Source.Relay, inbox: inbox, interval_seconds: 5},
-         name: nil,
-         topic: "#{context.test}"}
+         source: {Dashboard.Source.Relay, inbox: inbox}, name: nil, topic: "#{context.test}"}
       )
 
     assert %Snapshot{demo: false, relay: true} = Poller.snapshot(poller)

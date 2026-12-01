@@ -53,10 +53,13 @@ if config_env() != :test do
       # Validated at boot (Dashboard.Relay); see docs/dashboard.md.
       "relay" ->
         public_host = System.get_env("GRM_RELAY_PUBLIC_HOST")
+        # Unset: Dashboard.Relay picks the default from the interval.
+        idle_interval = System.get_env("GRM_RELAY_IDLE_INTERVAL_SECONDS")
 
         config :dashboard, :relay,
           push_tokens: System.get_env("GRM_RELAY_PUSH_TOKENS"),
           interval_seconds: String.to_integer(System.get_env("GRM_RELAY_INTERVAL_SECONDS", "5")),
+          idle_interval_seconds: idle_interval && String.to_integer(idle_interval),
           public_host: public_host,
           viewer_password: System.get_env("GRM_RELAY_VIEWER_PASSWORD"),
           fly_app: System.get_env("FLY_APP_NAME")

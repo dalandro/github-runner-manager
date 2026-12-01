@@ -220,7 +220,8 @@ loopback names only.
   password. In exchange it adds an ingest route, three secrets, a public
   password prompt with rate limits, and a small paid machine (by
   [Fly's price list](https://fly.io/docs/about/pricing/) as read 2026-11-19,
-  about $2.19 a month while the host is up; not measured), and a copy of the
+  at most about $2.19 a month, less while no page is open and the machine
+  can sleep between pushes; not measured), and a copy of the
   status sits on someone else's server: aliases by default, real names and job
   details only with
   `GRM_RELAY_SHARE_DETAILS=1`. The host still opens no port, and the relay

@@ -28,6 +28,7 @@ defmodule Dashboard.Application do
     if Dashboard.Relay.enabled?(),
       do: [
         Dashboard.Relay.Inbox,
+        Dashboard.Relay.OpenPages,
         {Dashboard.Relay.Limiter, name: Dashboard.Relay.Limiter.viewers()},
         {Dashboard.Relay.Limiter, name: Dashboard.Relay.Limiter.pushes()}
       ],

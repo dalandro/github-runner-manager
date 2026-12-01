@@ -262,7 +262,7 @@ GRM_RELAY_PUSH_TOKENS=$token bin/grm-dashboard --relay --port 4391 &
 # (comma-separated).
 curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
   --data-binary @dashboard/priv/demo/status.json http://127.0.0.1:4391/ingest
-# {"next_push_seconds":5}
+# {"next_push_seconds":300}: no page is open; open one and the next reply says 5
 ```
 
 - `POST /ingest` is the one route that takes input, and exists only in relay
@@ -277,23 +277,34 @@ curl --config <(printf 'header = "Authorization: Bearer %s"\n' "$token") \
   other mode reads it (422 otherwise). A document generated before the last
   accepted one is refused (409), unless the last push is over ten minutes old,
   which reads as the host's clock having stepped back.
-- The reply to a good push is `{"next_push_seconds": N}`, N from
-  `GRM_RELAY_INTERVAL_SECONDS` (default 5, 2 to 900). Refusals name their
-  reason and echo nothing that was sent.
+- The reply to a good push is `{"next_push_seconds": N}`: while a board page
+  is open, N is `GRM_RELAY_INTERVAL_SECONDS` (default 5); otherwise it is
+  `GRM_RELAY_IDLE_INTERVAL_SECONDS` (default 300, or the interval when that is
+  longer), so a hosted relay can sleep between pushes. Both take 2 to 900
+  seconds, and the idle one is never shorter. A page counts as open while its
+  live socket is connected (`Dashboard.Relay.OpenPages`), which needs a
+  sign-in where there is a password. The host learns of a page opened only at
+  its next push, so a page opened after a quiet spell shows a push up to five
+  minutes old until then; the page's footer says so. Setting both to 5 pushes
+  every 5 seconds always. Refusals name their reason and echo nothing that was
+  sent.
 - The latest push is kept in memory only (`Dashboard.Relay.Inbox`); a restart
   empties it until the next push. The page reads it every second
   (`GRM_DASHBOARD_INTERVAL_MS` does not apply), and "updated" is when the push
   arrived.
 - After three missed pushes, and at least 30 seconds, the board keeps the last
   picture and turns to "Stale data": the relay cannot reach the host, it can
-  only wait. Before the first push the page says no report has arrived.
+  only wait. Missed pushes count in the wait the host was told with its last
+  push: 30 seconds after a push told 5, 15 minutes after one told 300. Before
+  the first push the page says no report has arrived.
 
 - With `GRM_RELAY_VIEWER_PASSWORD` set, the page asks for that password too,
   on loopback as on the hosted relay, and wrong passwords and tokens are
   rate-limited ([hosted relay](relay.md#security)).
 
-The relay modules: `Dashboard.Relay` (settings, staleness), `Dashboard.Relay.Ingest`
-(token and order decisions, pure), `Dashboard.Relay.Inbox`, `Dashboard.Source.Relay`,
+The relay modules: `Dashboard.Relay` (settings, push cadence, staleness),
+`Dashboard.Relay.Ingest` (token and order decisions, pure),
+`Dashboard.Relay.Inbox`, `Dashboard.Relay.OpenPages`, `Dashboard.Source.Relay`,
 `DashboardWeb.IngestController`, and for the viewer password and rate limits
 `DashboardWeb.RelayLogin`, `DashboardWeb.Plugs.RelayLogin`,
 `Dashboard.Relay.Throttle` and `Dashboard.Relay.Limiter`.

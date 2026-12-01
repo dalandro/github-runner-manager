@@ -3,7 +3,9 @@ defmodule DashboardWeb.StatusLiveTest do
   use DashboardWeb.ConnCase, async: false
 
   alias Dashboard.{Fixtures, Poller, Snapshot, StubSource}
-  alias Dashboard.Relay.Inbox
+  alias Dashboard.Relay.{Inbox, OpenPages}
+
+  import Dashboard.Eventually
 
   # Starts the poller the page reads, with a scripted first result, and waits
   # until that result is in. The long interval keeps it quiet afterwards; tests
@@ -441,10 +443,17 @@ defmodule DashboardWeb.StatusLiveTest do
 
   describe "relay mode" do
     setup do
+      Application.put_env(:dashboard, :relay,
+        push_tokens: String.duplicate("t", 32),
+        interval_seconds: 5,
+        idle_interval_seconds: 300
+      )
+
+      on_exit(fn -> Application.delete_env(:dashboard, :relay) end)
+      start_supervised!(OpenPages)
       inbox = start_supervised!({Inbox, name: nil})
 
-      {snapshot, poller} =
-        start_relay_poller({Dashboard.Source.Relay, inbox: inbox, interval_seconds: 5})
+      {snapshot, poller} = start_relay_poller({Dashboard.Source.Relay, inbox: inbox})
 
       assert %Snapshot{status: nil, error: :no_push_yet} = snapshot
       %{inbox: inbox, poller: poller}
@@ -472,7 +481,7 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, "#no-reading", "Check that")
       assert has_element?(view, "#relay-footer", "this page cannot reach the host")
 
-      :ok = Inbox.offer(inbox, Fixtures.status(), System.system_time(:second))
+      :ok = Inbox.offer(inbox, Fixtures.status(), System.system_time(:second), 5)
 
       assert_receive {:snapshot, %Snapshot{error: nil}}
       broadcast_done(poller)
@@ -481,15 +490,66 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#freshness", "updated")
     end
 
+    test "a page counts as open while its socket is connected, and no longer once closed",
+         %{conn: conn} do
+      # The first render, before a socket, is no open page.
+      assert conn |> get(~p"/") |> html_response(200) =~ "No report yet"
+      refute OpenPages.any?()
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert OpenPages.any?()
+
+      page = view.pid
+      ref = Process.monitor(page)
+      GenServer.stop(page, :normal)
+      assert_receive {:DOWN, ^ref, :process, ^page, _reason}
+      assert eventually(fn -> not OpenPages.any?() end)
+    end
+
+    test "says how often the host pushes, and why a page just opened can be older",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               "#relay-cadence",
+               "every 5 seconds while a page like this one is open and every 5 minutes otherwise"
+             )
+
+      assert has_element?(view, "#relay-cadence", "up to 5 minutes old")
+    end
+
+    test "states the cadence in words, and once when it never changes" do
+      cadence = fn assigns ->
+        render_component(&DashboardWeb.StatusComponents.push_cadence/1, assigns)
+      end
+
+      assert cadence.(interval_seconds: 5, idle_interval_seconds: 5) =~
+               "The relay asks the host for a push every 5 seconds."
+
+      refute cadence.(interval_seconds: 5, idle_interval_seconds: 5) =~ "otherwise"
+
+      assert cadence.(interval_seconds: 90, idle_interval_seconds: 120) =~
+               "every 90 seconds while"
+
+      assert cadence.(interval_seconds: 90, idle_interval_seconds: 120) =~
+               "every 2 minutes otherwise"
+
+      assert cadence.(interval_seconds: 30, idle_interval_seconds: 60) =~
+               "every 1 minute otherwise"
+
+      assert cadence.(interval_seconds: 2, idle_interval_seconds: 900) =~ "up to 15 minutes old"
+    end
+
     test "keeps the last push and turns stale when pushes stop",
          %{conn: conn, inbox: inbox, poller: poller} do
       now = System.system_time(:second)
-      :ok = Inbox.offer(inbox, Fixtures.status(), now)
+      :ok = Inbox.offer(inbox, Fixtures.status(), now, 5)
       assert_receive {:snapshot, %Snapshot{error: nil}}
       {:ok, view, _html} = live(conn, ~p"/")
 
       # The same document again, as if it had last arrived an hour ago.
-      :ok = Inbox.offer(inbox, Fixtures.status(), now - 3_600)
+      :ok = Inbox.offer(inbox, Fixtures.status(), now - 3_600, 5)
 
       assert_receive {:snapshot, %Snapshot{error: {:no_push, _at}}}
       broadcast_done(poller)
