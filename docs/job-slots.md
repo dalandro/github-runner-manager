@@ -12,9 +12,13 @@ Repositories listed in `slots/first` in the state directory (none by default) go
 ahead of the other queued jobs, in ticket order among themselves:
 
 ```bash
-echo org/repo-a > "$GRM_STATE_DIR/slots/first"  # several: separate with spaces or lines
-rm "$GRM_STATE_DIR/slots/first"                 # back to ticket order
+state=~/.local/state/github-runner-manager  # or GRM_STATE_DIR from config.env
+echo org/repo-a > "$state/slots/first"      # several: separate with spaces or lines
+rm "$state/slots/first"                     # back to ticket order
 ```
+
+Remove the file before rolling back to a version without it, or old and new
+waiters can wait for each other.
 
 Waiting jobs read the file on every pass, so a change applies at once and they
 all agree on who is next. Nothing running is interrupted, and unpark requests
