@@ -175,12 +175,17 @@ last_notice=$((started - 30))
 while :; do
   lock_state
   read_state
-  used=0 queue_head=0 parked_head=0 own_index=-1
+  used=0 queue_head=0 queue_head_is_first=0 parked_head=0 own_index=-1
   for index in "${!records[@]}"; do
-    read -r kind ticket _ _ waiter waiter_start weight _ <<< "${records[index]}"
+    read -r kind ticket _ _ waiter waiter_start weight name _ <<< "${records[index]}"
     case $kind in
       holding) used=$((used + weight));;
-      queued) if ((queue_head == 0 || ticket < queue_head)); then queue_head=$ticket; fi;;
+      queued)
+        is_first=0
+        if [[ " $GRM_SLOTS_FIRST " == *" $name "* ]]; then is_first=1; fi
+        if ((queue_head == 0 || is_first > queue_head_is_first || (is_first == queue_head_is_first && ticket < queue_head))); then
+          queue_head=$ticket queue_head_is_first=$is_first
+        fi;;
       parked)
         if is_alive "$waiter" "$waiter_start" && ((parked_head == 0 || ticket < parked_head)); then parked_head=$ticket; fi;;
     esac

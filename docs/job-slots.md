@@ -8,6 +8,12 @@ resolve symlinks to their installation before calling the gate.
 A short flock protects `slots/state`. Updates use a temporary file and atomic
 rename. No lock is held during sleep. Tickets increase monotonically; queued
 requests enter in ticket order, even when a smaller request could fit first.
+Jobs whose label is listed in `GRM_SLOTS_FIRST` (space-separated, empty by
+default) go ahead of the other queued jobs, in ticket order among themselves.
+They never interrupt a running job, and unpark requests still precede them.
+Jobs already waiting read the setting when they started, so a change applies
+fully once those are through. A repository listed for long can hold the others
+back until `GRM_SLOTS_MAX_WAIT`.
 Holding weights count against capacity. Oversized requests can enter alone.
 Default capacity is 6 units; `GRM_SLOTS_MAX_WAIT` defaults to 2700 seconds.
 A waiting job's log says so at once and every 30 seconds, with its ticket, the

@@ -61,6 +61,29 @@ load helpers
   wait_for has_record holding "$third"
 }
 
+@test "a repository listed to go first passes jobs that queued earlier" {
+  export GRM_SLOTS_FIRST="org/repo-x org/repo-a"
+  start_holder; running=$holder
+  start_holder; earlier=$holder
+  start_holder; first=$holder
+  start_holder; second=$holder
+  "$GRM_ROOT/bin/job-slots" acquire --holder "$running" --units 4
+  acquire_background "$earlier" 4 org/repo
+  wait_for has_record queued "$earlier"
+  acquire_background "$first" 4 org/repo-a
+  wait_for has_record queued "$first"
+  acquire_background "$second" 4 org/repo-a
+  wait_for has_record queued "$second"
+  "$GRM_ROOT/bin/job-slots" release --holder "$running"
+  wait_for has_record holding "$first"
+  has_record queued "$earlier"
+  "$GRM_ROOT/bin/job-slots" release --holder "$first"
+  wait_for has_record holding "$second"
+  has_record queued "$earlier"
+  "$GRM_ROOT/bin/job-slots" release --holder "$second"
+  wait_for has_record holding "$earlier"
+}
+
 @test "dead holders and mismatched start times are reaped" {
   start_holder; first=$holder
   start_holder; second=$holder
