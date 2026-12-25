@@ -175,6 +175,10 @@ last_notice=$((started - 30))
 while :; do
   lock_state
   read_state
+  # Read on every pass, so that all waiting jobs agree on who is next: two that
+  # held different lists could each wait for the other.
+  first_labels=()
+  if [[ -r $directory/first ]]; then read -r -d '' -a first_labels < "$directory/first" || true; fi
   used=0 queue_head=0 queue_head_is_first=0 parked_head=0 own_index=-1
   for index in "${!records[@]}"; do
     read -r kind ticket _ _ waiter waiter_start weight name _ <<< "${records[index]}"
@@ -182,7 +186,7 @@ while :; do
       holding) used=$((used + weight));;
       queued)
         is_first=0
-        if [[ " $GRM_SLOTS_FIRST " == *" $name "* ]]; then is_first=1; fi
+        if [[ " ${first_labels[*]} " == *" $name "* ]]; then is_first=1; fi
         if ((queue_head == 0 || is_first > queue_head_is_first || (is_first == queue_head_is_first && ticket < queue_head))); then
           queue_head=$ticket queue_head_is_first=$is_first
         fi;;

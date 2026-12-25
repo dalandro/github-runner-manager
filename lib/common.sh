@@ -27,7 +27,7 @@ load_config() {
   : "${GRM_RUNNERS_DIR:=$HOME/runners}"
   if ! declare -p GRM_RUNNERS &>/dev/null; then GRM_RUNNERS=(); fi
   : "${GRM_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/github-runner-manager}"
-  : "${GRM_SLOTS_CAPACITY:=6}" "${GRM_SLOTS_MAX_WAIT:=2700}" "${GRM_SLOTS_POLL:=1}" "${GRM_SLOTS_FIRST:=}"
+  : "${GRM_SLOTS_CAPACITY:=6}" "${GRM_SLOTS_MAX_WAIT:=2700}" "${GRM_SLOTS_POLL:=1}"
   : "${GRM_DEVICE_LOCK:=$GRM_STATE_DIR/device.lock}"
   : "${GRM_DEVICE_LOCK_TIMEOUT:=3600}" "${GRM_DEVICE_LOCK_GRACE:=5}"
   : "${GRM_DEVICE_LOCK_PARK:=1}"

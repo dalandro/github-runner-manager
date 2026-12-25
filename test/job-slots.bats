@@ -62,7 +62,8 @@ load helpers
 }
 
 @test "a repository listed to go first passes jobs that queued earlier" {
-  export GRM_SLOTS_FIRST="org/repo-x org/repo-a"
+  mkdir -p "$GRM_STATE_DIR/slots"
+  printf 'org/repo-x\norg/repo-a\n' > "$GRM_STATE_DIR/slots/first"
   start_holder; running=$holder
   start_holder; earlier=$holder
   start_holder; first=$holder
@@ -82,6 +83,27 @@ load helpers
   has_record queued "$earlier"
   "$GRM_ROOT/bin/job-slots" release --holder "$second"
   wait_for has_record holding "$earlier"
+}
+
+@test "changing who goes first applies to jobs already waiting" {
+  start_holder; running=$holder
+  start_holder; earlier=$holder
+  start_holder; later=$holder
+  mkdir -p "$GRM_STATE_DIR/slots"
+  "$GRM_ROOT/bin/job-slots" acquire --holder "$running" --units 4
+  echo org/repo-b > "$GRM_STATE_DIR/slots/first"
+  acquire_background "$earlier" 4 org/repo-a
+  wait_for has_record queued "$earlier"
+  rm "$GRM_STATE_DIR/slots/first"
+  acquire_background "$later" 4 org/repo-b
+  wait_for has_record queued "$later"
+  echo org/repo-b > "$GRM_STATE_DIR/slots/first"
+  "$GRM_ROOT/bin/job-slots" release --holder "$running"
+  wait_for has_record holding "$later"
+  rm "$GRM_STATE_DIR/slots/first"
+  "$GRM_ROOT/bin/job-slots" release --holder "$later"
+  wait_for has_record holding "$earlier"
+  ! grep -q '::warning::' "$BATS_TEST_TMPDIR/acquire-$earlier"
 }
 
 @test "dead holders and mismatched start times are reaped" {
