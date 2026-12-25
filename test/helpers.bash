@@ -53,7 +53,7 @@ has_record() {
 }
 
 acquire_background() {
-  "$GRM_ROOT/bin/job-slots" acquire --holder "$1" --units "$2" >"$BATS_TEST_TMPDIR/acquire-$1" 2>&1 &
+  "$GRM_ROOT/bin/job-slots" acquire --holder "$1" --units "$2" --label "${3:-job}" >"$BATS_TEST_TMPDIR/acquire-$1" 2>&1 &
   acquirer=$!
   processes+=("$acquirer")
 }

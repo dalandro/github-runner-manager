@@ -8,6 +8,23 @@ resolve symlinks to their installation before calling the gate.
 A short flock protects `slots/state`. Updates use a temporary file and atomic
 rename. No lock is held during sleep. Tickets increase monotonically; queued
 requests enter in ticket order, even when a smaller request could fit first.
+Repositories listed in `slots/first` in the state directory (none by default) go
+ahead of the other queued jobs, in ticket order among themselves:
+
+```bash
+state=~/.local/state/github-runner-manager  # or GRM_STATE_DIR from config.env
+echo org/repo-a > "$state/slots/first"      # several: separate with spaces or lines
+rm "$state/slots/first"                     # back to ticket order
+```
+
+Remove the file before rolling back to a version without it, or old and new
+waiters can wait for each other.
+
+Waiting jobs read the file on every pass, so a change applies at once and they
+all agree on who is next. Nothing running is interrupted, and unpark requests
+still come first. The other jobs wait longer meanwhile, up to
+`GRM_SLOTS_MAX_WAIT`. The status views and the dashboard keep showing ticket order.
+
 Holding weights count against capacity. Oversized requests can enter alone.
 Default capacity is 6 units; `GRM_SLOTS_MAX_WAIT` defaults to 2700 seconds.
 A waiting job's log says so at once and every 30 seconds, with its ticket, the
