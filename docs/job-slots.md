@@ -115,6 +115,14 @@ Records appear for jobs that start after the hooks are updated; jobs admitted
 earlier, and holders outside the hooks (`job-slots acquire` by hand), have none
 and show as unknown.
 
+## Tool cache clean-up
+
+After each job the completion hook deletes all but the newest `flyctl` version
+(`sort -V`) from that runner's own tool cache (`$RUNNER_TOOL_CACHE/flyctl`),
+because `setup-flyctl` never removes old ones. Folders not named like a version
+are left alone, a symlinked `flyctl` folder is not followed, and a failure
+never blocks releasing the slot.
+
 ## Run durations
 
 Before deleting a job's record, the completion hook appends how long the job

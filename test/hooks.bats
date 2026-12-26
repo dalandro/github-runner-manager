@@ -205,3 +205,58 @@ arrived_ago() {
   ! has_record holding "$holder"
   [ ! -s "$GRM_STATE_DIR/durations.log" ]
 }
+
+# A tool cache with flyctl versions $@, each as <version>/x86_64 plus x86_64.complete.
+make_flyctl_cache() {
+  local version
+  export RUNNER_TOOL_CACHE=$BATS_TEST_TMPDIR/_tool
+  for version in "$@"; do
+    mkdir -p "$RUNNER_TOOL_CACHE/flyctl/$version/x86_64"
+    : > "$RUNNER_TOOL_CACHE/flyctl/$version/x86_64.complete"
+  done
+}
+
+@test "the completion hook keeps only the newest flyctl, by version order, and other tools alone" {
+  start_holder
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  make_flyctl_cache 0.5.9 0.5.10 0.4.40
+  mkdir -p "$RUNNER_TOOL_CACHE/node/18.1.0/x64" "$RUNNER_TOOL_CACHE/flyctl/notes"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(ls "$RUNNER_TOOL_CACHE/flyctl")" = $'0.5.10\nnotes' ]
+  [ -f "$RUNNER_TOOL_CACHE/flyctl/0.5.10/x86_64.complete" ]
+  [ -d "$RUNNER_TOOL_CACHE/node/18.1.0/x64" ]
+  ! has_record holding "$holder"
+}
+
+@test "a missing or unset tool cache does not stop the completion hook" {
+  start_holder
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  RUNNER_TOOL_CACHE="$BATS_TEST_TMPDIR/none" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  ! has_record holding "$holder"
+  start_holder
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  env -u RUNNER_TOOL_CACHE "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  ! has_record holding "$holder"
+}
+
+@test "a flyctl folder that is a symlink is not followed" {
+  start_holder
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  export RUNNER_TOOL_CACHE=$BATS_TEST_TMPDIR/_tool
+  mkdir -p "$RUNNER_TOOL_CACHE" "$BATS_TEST_TMPDIR/elsewhere/0.1.0" "$BATS_TEST_TMPDIR/elsewhere/0.2.0"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$RUNNER_TOOL_CACHE/flyctl"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(ls "$BATS_TEST_TMPDIR/elsewhere")" = $'0.1.0\n0.2.0' ]
+}
+
+@test "a failing delete never stops the slot being released" {
+  start_holder
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  make_flyctl_cache 0.5.9 0.5.10
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/rm"
+  chmod +x "$BATS_TEST_TMPDIR/bin/rm"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ -d "$RUNNER_TOOL_CACHE/flyctl/0.5.9" ]
+  ! has_record holding "$holder"
+}
