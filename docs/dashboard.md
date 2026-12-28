@@ -192,11 +192,15 @@ follow the system setting; the header button overrides it.
 - **Cards**: queue first, then runners and slots; device lock, host and events
   follow. Two columns on wide screens, one on a phone.
 - **Runners**: *Running* (holding units or outside the slot gate), *Waiting for
-  slots*, *Waiting for device* (parked, units returned), *Idle*, *Down* (unit
-  not active). Jobs match runners through their worker process id.
+  slots*, *Waiting for device* (parked, units returned) and *Down* (unit not
+  active), in that order. A busy runner's row names the job and its pull
+  request, or its branch; the repository shows when those are unknown or the
+  runner is not named after it. Idle runners share one line at the end. Jobs
+  match runners through their worker process id.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
-  the maximum wait. **Queue** lists admission order and wait times.
+  the maximum wait. **Queue** lists admission order, each job's name and pull
+  request or branch, and wait times.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,
   or focus its name and press Enter. It is a drawer at the right on a wide

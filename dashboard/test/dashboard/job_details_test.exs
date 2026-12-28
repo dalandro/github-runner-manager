@@ -58,6 +58,42 @@ defmodule Dashboard.JobDetailsTest do
     end
   end
 
+  describe "summary/1" do
+    test "names the job, and the pull request it runs for" do
+      job = %Job{
+        job: "e2e-android",
+        workflow: "Android",
+        pull_request: 57,
+        pull_request_title: "Keep drafts while offline",
+        head_ref: "feature/offline-drafts"
+      }
+
+      assert JobDetails.summary(record(job)) ==
+               %{job: "e2e-android", subject: "#57 Keep drafts while offline"}
+    end
+
+    test "a pull request without a known title is its number" do
+      job = %Job{job: "test", ref: "refs/pull/212/merge", head_ref: "fix/late-rows"}
+
+      assert JobDetails.summary(record(job)) == %{job: "test", subject: "#212"}
+    end
+
+    test "a run without a pull request is named by its branch or tag" do
+      job = %Job{job: "build", ref: "refs/heads/main", event: "push"}
+
+      assert JobDetails.summary(record(job)) == %{job: "build", subject: "main"}
+    end
+
+    test "the workflow stands in for an unknown job name" do
+      assert JobDetails.summary(record(%Job{workflow: "Release"})) ==
+               %{job: "Release", subject: nil}
+    end
+
+    test "is nil when the record says nothing about the job" do
+      assert JobDetails.summary(record(%Job{})) == nil
+    end
+  end
+
   describe "describe/1" do
     test "links the repository, run, pull request and commit on the recorded server" do
       # The demo records an example server, so its invented names link nowhere real.

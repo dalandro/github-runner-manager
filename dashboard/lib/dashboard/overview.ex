@@ -12,6 +12,10 @@ defmodule Dashboard.Overview do
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
+  @type runner_row :: %{runner: Runner.t(), activity: activity(), record: SlotRecord.t() | nil}
+
+  # The order the page lists runners in; idle ones are set apart.
+  @listed_activities [:running, :queued, :parked, :down]
 
   @doc """
   What each runner is doing, in configuration order.
@@ -25,9 +29,7 @@ defmodule Dashboard.Overview do
     * `:parked` - a job gave its units back while it waits for the device
     * `:running` - a job is running (holding units, or outside the slot gate)
   """
-  @spec runners(Status.t()) :: [
-          %{runner: Runner.t(), activity: activity(), record: SlotRecord.t() | nil}
-        ]
+  @spec runners(Status.t()) :: [runner_row()]
   def runners(%Status{runners: runners, slots: %Slots{records: records}}) do
     by_holder = Map.new(records, &{&1.holder_pid, &1})
 
@@ -47,6 +49,21 @@ defmodule Dashboard.Overview do
   def runner_counts(%Status{} = status) do
     counts = status |> runners() |> Enum.frequencies_by(& &1.activity)
     Map.merge(%{running: 0, queued: 0, parked: 0, idle: 0, down: 0}, counts)
+  end
+
+  @doc """
+  The runners as the page lists them: running jobs first, then jobs waiting for
+  slots, jobs waiting for the device and down runners. Idle runners are set
+  apart. Configuration order holds within each group.
+  """
+  @spec runner_groups(Status.t()) :: %{listed: [runner_row()], idle: [runner_row()]}
+  def runner_groups(%Status{} = status) do
+    groups = status |> runners() |> Enum.group_by(& &1.activity)
+
+    %{
+      listed: Enum.flat_map(@listed_activities, &Map.get(groups, &1, [])),
+      idle: Map.get(groups, :idle, [])
+    }
   end
 
   @doc "Busy workers no configured runner claims, in document order."

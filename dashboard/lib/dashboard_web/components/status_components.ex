@@ -312,9 +312,12 @@ defmodule DashboardWeb.StatusComponents do
   attr :now, :integer, required: true
 
   def runners_card(assigns) do
+    groups = Overview.runner_groups(assigns.status)
+
     assigns =
       assigns
-      |> assign(:rows, Overview.runners(assigns.status))
+      |> assign(:listed, groups.listed)
+      |> assign(:idle, groups.idle)
       |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
@@ -322,9 +325,9 @@ defmodule DashboardWeb.StatusComponents do
     <section class="card" id="runners" aria-labelledby="runners-title">
       <header class="card-header">
         <h2 id="runners-title">Runners</h2>
-        <p class="muted">{length(@rows)} configured</p>
+        <p class="muted">{length(@status.runners)} configured</p>
       </header>
-      <p :if={@rows == []} class="empty">
+      <p :if={@status.runners == []} class="empty">
         No runners configured in <code>GRM_RUNNERS</code>.
         With no config file, every setting uses defaults. Point <code>GRM_CONFIG</code>
         at one (or copy <code>config.example.env</code>
@@ -332,14 +335,15 @@ defmodule DashboardWeb.StatusComponents do
         then list runners in <code>GRM_RUNNERS</code>
         and install their units with <code>grm-install-runner</code>.
       </p>
-      <ul :if={@rows != []} class="rows">
-        <li :for={row <- @rows} class="row" id={"runner-#{row.runner.name}"}>
+      <ul :if={@listed != []} class="rows">
+        <li :for={row <- @listed} class="row" id={"runner-#{row.runner.name}"}>
           <div class="row-main">
             <p class="row-title">
               <.job_link :if={row.record} record={row.record}>{row.runner.name}</.job_link>
               <span :if={!row.record}>{row.runner.name}</span>
             </p>
-            <p class="muted">{row.runner.repository}</p>
+            <.job_summary :if={row.record} record={row.record} />
+            <p :if={names_repository?(row)} class="muted">{row.runner.repository}</p>
           </div>
           <div class="row-side">
             <p class={["state", "state-#{row.activity}"]}>
@@ -362,6 +366,10 @@ defmodule DashboardWeb.StatusComponents do
           </div>
         </li>
       </ul>
+      <p :if={@idle != []} id="idle-runners" class="idle-runners">
+        <.icon name={:idle} />
+        <span>{length(@idle)} idle: {Enum.map_join(@idle, ", ", & &1.runner.name)}</span>
+      </p>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
           {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
@@ -383,6 +391,13 @@ defmodule DashboardWeb.StatusComponents do
     """
   end
 
+  # The repository, when nothing is known about the row's job or the runner's
+  # name does not already give it away.
+  defp names_repository?(%{runner: runner, record: record}) do
+    is_nil(record) or is_nil(JobDetails.summary(record)) or
+      Path.basename(runner.repository) != runner.name
+  end
+
   defp device_repository(%DeviceLock{
          state: :held,
          holder: %{alive: true, repository: repository}
@@ -394,17 +409,14 @@ defmodule DashboardWeb.StatusComponents do
   defp activity_word(:running), do: "Running"
   defp activity_word(:queued), do: "Waiting for slots"
   defp activity_word(:parked), do: "Waiting for device"
-  defp activity_word(:idle), do: "Idle"
   defp activity_word(:down), do: "Down"
 
   defp activity_icon(:running), do: :active
   defp activity_icon(:queued), do: :waiting
   defp activity_icon(:parked), do: :waiting
-  defp activity_icon(:idle), do: :idle
   defp activity_icon(:down), do: :problem
 
   defp activity_detail(%{activity: :down, runner: runner}, _now), do: "unit #{runner.unit_state}"
-  defp activity_detail(%{activity: :idle}, _now), do: "ready for a job"
   defp activity_detail(%{record: nil}, _now), do: "outside the slot gate"
 
   defp activity_detail(%{activity: :running, record: record}, now),
@@ -527,6 +539,7 @@ defmodule DashboardWeb.StatusComponents do
           <span class="position" aria-hidden="true">{index}</span>
           <div class="row-main">
             <p class="row-title"><.job_link record={record}>{record.label}</.job_link></p>
+            <.job_summary record={record} />
             <p class="muted">
               needs {units(record.units)} · ticket {record.ticket}
               <span :if={record.kind == :parked} class="chip">back from the device</span>
@@ -545,6 +558,18 @@ defmodule DashboardWeb.StatusComponents do
   end
 
   ## Job details
+
+  attr :record, SlotRecord, required: true
+
+  # What a row says about its job; nothing for a job nothing is known about.
+  defp job_summary(assigns) do
+    assigns = assign(assigns, :summary, JobDetails.summary(assigns.record))
+
+    ~H"""
+    <p :if={@summary && @summary.job}>{@summary.job}</p>
+    <p :if={@summary && @summary.subject} class="muted job-subject">{@summary.subject}</p>
+    """
+  end
 
   attr :record, SlotRecord, required: true
   slot :inner_block, required: true

@@ -57,6 +57,31 @@ defmodule Dashboard.OverviewTest do
     end
   end
 
+  describe "runner_groups/1" do
+    defp names(rows), do: Enum.map(rows, & &1.runner.name)
+
+    test "lists running jobs first, then waiting ones, then down runners, and sets idle ones apart" do
+      groups = Overview.runner_groups(Fixtures.status())
+
+      assert names(groups.listed) ==
+               ["mobile-app", "web-app", "data-pipeline", "api", "tablet-app", "legacy-tools"]
+
+      assert names(groups.idle) == ["docs-site", "infra-tools"]
+    end
+
+    test "a busy runner configured last still comes first" do
+      status =
+        Fixtures.idle_status(fn document ->
+          update_in(document, ["runners", Access.at(-1)], &Map.put(&1, "worker_pid", 60_001))
+        end)
+
+      assert %{listed: [%{runner: %{name: "legacy-tools"}, activity: :running}], idle: idle} =
+               Overview.runner_groups(status)
+
+      assert length(idle) == 7
+    end
+  end
+
   describe "unlisted_workers/1" do
     test "are the busy workers no configured runner claims" do
       status =

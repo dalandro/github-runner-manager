@@ -262,10 +262,6 @@ code {
   color: var(--warn);
 }
 
-.state-idle {
-  color: var(--muted);
-}
-
 .state-down,
 .state-lock-stale {
   color: var(--bad);
@@ -495,6 +491,35 @@ code {
 
 .rows .row:first-child {
   border-top: 0;
+}
+
+/* A long pull request title stops at three lines; the detail view has it all. */
+.job-subject {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.idle-runners {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 0 0;
+  color: var(--muted);
+}
+
+.rows + .idle-runners {
+  border-top: 1px solid var(--border);
+}
+
+.idle-runners .icon {
+  margin-top: 0.25em;
+}
+
+.idle-runners span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .rows-tight .row {

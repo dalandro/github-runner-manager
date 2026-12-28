@@ -78,6 +78,21 @@ defmodule Dashboard.JobDetails do
   end
 
   @doc """
+  What a job's row says about it: the job (or its workflow, when the job's name
+  is unknown), and what it runs for, a pull request or else a branch. `nil`
+  when neither is known.
+  """
+  @spec summary(SlotRecord.t()) :: %{job: String.t() | nil, subject: String.t() | nil} | nil
+  def summary(%SlotRecord{job: %Job{} = job}) do
+    summary = %{job: job.job || job.workflow, subject: subject(job, pull_request(job))}
+    if summary.job || summary.subject, do: summary
+  end
+
+  defp subject(job, nil), do: branch(job)
+  defp subject(%Job{pull_request_title: nil}, number), do: "##{number}"
+  defp subject(%Job{pull_request_title: title}, number), do: "##{number} #{title}"
+
+  @doc """
   The pull request a job belongs to: the number the hook read from the event
   payload, else the one a pull request ref names (`refs/pull/7/merge`).
   """

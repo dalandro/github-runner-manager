@@ -128,12 +128,62 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#runner-mobile-app", "Running")
       assert has_element?(view, "#runner-mobile-app", "has the device")
       assert has_element?(view, "#runner-tablet-app", "Waiting for device")
-      assert has_element?(view, "#runner-docs-site", "Idle")
+      assert has_element?(view, "#idle-runners", "2 idle: docs-site, infra-tools")
+      refute has_element?(view, "#runner-docs-site")
       assert has_element?(view, "#runner-legacy-tools", "Down")
 
       assert has_element?(view, "#device-lock", "e2e-android")
       assert has_element?(view, "#device-lock", "no stale holders")
       assert has_element?(view, "#events li", "org/api")
+    end
+
+    test "each busy runner and queued job says what it runs, busy runners first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#runners li:nth-child(1)#runner-mobile-app", "e2e-android")
+      assert has_element?(view, "#runner-mobile-app", "#57 Keep drafts while offline")
+      assert has_element?(view, "#runners li:nth-child(2)#runner-web-app", "build")
+      assert has_element?(view, "#runner-web-app", "main")
+      refute has_element?(view, "#runner-web-app", "org/web-app")
+
+      assert has_element?(view, "#queue li:nth-child(1)", "test")
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(1)",
+               "#212 Skip rows that arrive after the cut-off"
+             )
+    end
+
+    test "a runner not named after its repository keeps the repository", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["runners", Access.at(0)], &Map.put(&1, "name", "phone-lab"))
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#runner-phone-lab", "org/mobile-app")
+      assert has_element?(view, "#runner-phone-lab", "e2e-android")
+    end
+
+    test "a job nothing is known about shows its repository", %{conn: conn, snapshot: snapshot} do
+      unknown = &Map.new(&1, fn {key, _value} -> {key, if(key == "recent_durations", do: [])} end)
+
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records", Access.all(), "job"], unknown)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#runner-mobile-app", "org/mobile-app")
+      assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
     end
 
     test "lists the queue in admission order with what each job needs", %{conn: conn} do
@@ -156,7 +206,7 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, ~s(#runner-web-app button[popovertarget="job-41"]))
       assert has_element?(view, ~s(#slots button[popovertarget="job-38"]))
       assert has_element?(view, ~s(#parked button[popovertarget="job-40"]))
-      refute has_element?(view, "#runner-docs-site button")
+      refute has_element?(view, "#idle-runners button")
 
       for ticket <- [38, 40, 41, 42, 43] do
         assert has_element?(view, "#job-details #job-#{ticket}[popover][role=dialog]")
