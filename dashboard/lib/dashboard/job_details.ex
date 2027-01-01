@@ -12,6 +12,7 @@ defmodule Dashboard.JobDetails do
   Nothing here reads a clock or the network; `now` is an argument.
   """
 
+  alias Dashboard.Estimate
   alias Dashboard.Status.{Job, SlotRecord}
 
   @default_server "https://github.com"
@@ -45,8 +46,14 @@ defmodule Dashboard.JobDetails do
         }
 
   @doc "Expected progress for a job at the time of this reading."
+  @spec estimate(SlotRecord.t(), non_neg_integer()) :: Estimate.t()
   def estimate(%SlotRecord{} = record, now),
-    do: Dashboard.Estimate.estimate(record.job.recent_durations, times(record, now).elapsed)
+    do: Estimate.estimate(record.job.recent_durations, times(record, now).elapsed)
+
+  @doc "Whether the job has already taken longer than each of its recent runs."
+  @spec slowest?(SlotRecord.t(), non_neg_integer()) :: boolean()
+  def slowest?(%SlotRecord{} = record, now),
+    do: Estimate.slowest?(record.job.recent_durations, times(record, now).elapsed)
 
   @doc """
   Everything the detail view shows about a slot holder's job. `pull_request`

@@ -8,7 +8,7 @@ defmodule Dashboard.Overview do
   seconds), so every derived value can be tested with plain data.
   """
 
-  alias Dashboard.Status
+  alias Dashboard.{JobDetails, Status}
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
@@ -96,13 +96,12 @@ defmodule Dashboard.Overview do
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
 
-    overdue =
-      Enum.count(status.slots.records, &(Dashboard.JobDetails.estimate(&1, now).state == :over))
+    slow = status.slots |> jobs() |> Enum.filter(&JobDetails.slowest?(&1, now))
 
     warnings =
       [
         if(gate.state == :holding, do: "heavy steps held"),
-        if(overdue > 0, do: "#{counted(overdue, "job")} over expected time")
+        if(slow != [], do: "#{counted(length(slow), "job")} slower than any recent run")
       ]
       |> Enum.reject(&is_nil/1)
 
@@ -138,8 +137,8 @@ defmodule Dashboard.Overview do
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
         if(gate.state == :holding, do: gate.sentence),
-        if(overdue > 0 and (problems != [] or queued + parked > 0),
-          do: "#{counted(overdue, "job")} over expected time"
+        if(slow != [],
+          do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", & &1.label)
         )
       ]
       |> Enum.reject(&is_nil/1)

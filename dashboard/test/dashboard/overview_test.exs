@@ -394,9 +394,43 @@ defmodule Dashboard.OverviewTest do
       assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
     end
 
-    test "a running job over its estimate turns the verdict amber" do
+    test "a job slower than each of its recent runs turns the verdict amber and is named" do
       verdict = Overview.verdict(running_status(& &1), Fixtures.now())
-      assert %{level: :waiting, headline: "2 jobs running, 1 job over expected time"} = verdict
+
+      assert %{level: :waiting, headline: "2 jobs running, 1 job slower than any recent run"} =
+               verdict
+
+      assert "Slower than any recent run: org/web-app" in verdict.details
+    end
+
+    test "a job past its expected time but not its slowest run stays green" do
+      # org/web-app is 170 s in: its median is 162 s, its slowest run 171 s.
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 24)
+      assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
+    end
+
+    test "held heavy steps and a slow job share the headline" do
+      status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+
+      assert Overview.verdict(status, Fixtures.now()).headline ==
+               "2 jobs running, heavy steps held, 1 job slower than any recent run"
+    end
+
+    test "a problem or a queue keeps the headline; the slow job is in the details" do
+      attention = Overview.verdict(Fixtures.status(), Fixtures.now())
+      assert %{level: :attention, headline: "1 runner down: legacy-tools"} = attention
+      assert "Slower than any recent run: org/web-app" in attention.details
+
+      queue =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+          end)
+        end)
+        |> Overview.verdict(Fixtures.now())
+
+      assert %{level: :waiting, headline: "3 jobs waiting"} = queue
+      assert "Slower than any recent run: org/web-app" in queue.details
     end
 
     defp held_lock(alive) do
