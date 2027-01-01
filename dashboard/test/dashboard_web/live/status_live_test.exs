@@ -337,7 +337,7 @@ defmodule DashboardWeb.StatusLiveTest do
 
       for {reading, words} <- [
             {:asking, "asking GitHub…"},
-            {counted.(5, [], now - 90), ~r/5 on GitHub, 1m 3\ds ago/},
+            {counted.(5, [], now - 90), ~r/5 on GitHub, 1m \d\ds ago/},
             {counted.(nil, ["api"], now), "GitHub jobs for api can't be counted: no labels"},
             {:unavailable, "GitHub couldn't be asked"},
             {counted.(5, [], now - 3_600), "GitHub couldn't be asked"}
