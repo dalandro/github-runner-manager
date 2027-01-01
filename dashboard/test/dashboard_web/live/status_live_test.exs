@@ -128,22 +128,152 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#runner-mobile-app", "Running")
       assert has_element?(view, "#runner-mobile-app", "has the device")
       assert has_element?(view, "#runner-tablet-app", "Waiting for device")
-      assert has_element?(view, "#runner-docs-site", "Idle")
+      assert has_element?(view, "#idle-runners", "2 idle: docs-site, infra-tools")
+      refute has_element?(view, "#runner-docs-site")
       assert has_element?(view, "#runner-legacy-tools", "Down")
 
       assert has_element?(view, "#device-lock", "e2e-android")
-      assert has_element?(view, "#device-lock", "no stale holders")
+
+      assert has_element?(
+               view,
+               "#device-lock .watchdog",
+               "No leftover process is holding the device: the job above is its proper holder."
+             )
+
+      assert has_element?(view, "#device-lock .watchdog", "only reports it and stops nothing")
       assert has_element?(view, "#events li", "org/api")
     end
 
-    test "lists the queue in admission order with what each job needs", %{conn: conn} do
+    test "each busy runner and queued job says what it runs, busy runners first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#runners li:nth-child(1)#runner-mobile-app", "e2e-android")
+      assert has_element?(view, "#runner-mobile-app", "#57 Keep drafts while offline")
+      assert has_element?(view, "#runners li:nth-child(2)#runner-web-app", "build")
+      assert has_element?(view, "#runner-web-app", "main")
+      refute has_element?(view, "#runner-web-app", "org/web-app")
+
+      assert has_element?(view, "#queue li:nth-child(1)", "test")
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(1)",
+               "#212 Skip rows that arrive after the cut-off"
+             )
+    end
+
+    test "an unlisted worker shows its job before the idle runners", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(
+            document["runners"],
+            &Enum.reject(&1, fn runner -> runner["name"] == "mobile-app" end)
+          )
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-51120", "e2e-android")
+      assert has_element?(view, "#worker-51120", "#57 Keep drafts while offline")
+      assert has_element?(view, "#unlisted-workers + #idle-runners:last-child")
+    end
+
+    test "a runner not named after its repository keeps the repository", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["runners", Access.at(0)], &Map.put(&1, "name", "phone-lab"))
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#runner-phone-lab", "org/mobile-app")
+      assert has_element?(view, "#runner-phone-lab", "e2e-android")
+    end
+
+    test "a job nothing is known about shows its repository", %{conn: conn, snapshot: snapshot} do
+      unknown = &Map.new(&1, fn {key, _value} -> {key, if(key == "recent_durations", do: [])} end)
+
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records", Access.all(), "job"], unknown)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#runner-mobile-app", "org/mobile-app")
+      assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
+      refute has_element?(view, "#queue li:nth-child(1)", "test")
+      refute has_element?(view, "#queue li:nth-child(1)", "#212")
+    end
+
+    test "lists the queue with what each job needs, and says its order", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#tile-queue", "2 waiting")
+      assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
+
+      assert has_element?(
+               view,
+               "#queue-priority",
+               "A repository given priority can enter earlier"
+             )
+
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
       assert has_element?(view, "#parked", "org/tablet-app")
+    end
+
+    test "the queue says nothing of priority while one repository is queued", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.reject(records, &(&1["label"] == "org/api"))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#tile-queue", "1 waiting")
+      refute has_element?(view, "#queue-priority")
+    end
+
+    test "buttons for one repository's jobs are told apart by job name and ticket", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          put_in(document, ["slots", "records", Access.at(3), "label"], "org/api")
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(1) button",
+               "org/api, test, ticket 42, job details"
+             )
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(2) button",
+               "org/api, ticket 43, job details"
+             )
     end
 
     test "every queued and running job opens its own detail view, without an event", %{
@@ -156,7 +286,7 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, ~s(#runner-web-app button[popovertarget="job-41"]))
       assert has_element?(view, ~s(#slots button[popovertarget="job-38"]))
       assert has_element?(view, ~s(#parked button[popovertarget="job-40"]))
-      refute has_element?(view, "#runner-docs-site button")
+      refute has_element?(view, "#idle-runners button")
 
       for ticket <- [38, 40, 41, 42, 43] do
         assert has_element?(view, "#job-details #job-#{ticket}[popover][role=dialog]")
@@ -386,7 +516,19 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#lock-stale", "adb")
     assert has_element?(view, "#lock-stale", "pid 50112")
     assert has_element?(view, "#lock-stale", "report-only")
-    refute has_element?(view, "#device-lock", "no stale holders")
+    refute has_element?(view, "#device-lock", "No leftover process")
+  end
+
+  test "under a properly held lock, kill mode says the watchdog can stop leftovers", %{
+    conn: conn
+  } do
+    status = Fixtures.status(&put_in(&1, ["device_lock", "watchdog", "kill"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#device-lock .watchdog", "its proper holder")
+    assert has_element?(view, "#device-lock .watchdog", "stops it if it is on the allow-list")
+    refute has_element?(view, "#device-lock .watchdog", "stops nothing")
   end
 
   test "a lock held with no live wrapper is flagged before the watchdog calls it stale", %{

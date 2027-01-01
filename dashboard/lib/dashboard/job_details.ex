@@ -53,20 +53,20 @@ defmodule Dashboard.JobDetails do
   """
   @spec describe(SlotRecord.t()) :: details()
   def describe(%SlotRecord{job: %Job{} = job} = record) do
-    repository = job.repository || label_repository(record.label)
+    repository = known_name(job.repository) || label_repository(record.label)
     base = base_url(job.server_url, repository)
     pull_request = pull_request(job)
 
     %{
       repository: repository,
       repository_url: base,
-      workflow: job.workflow,
-      job: job.job,
+      workflow: known_name(job.workflow),
+      job: known_name(job.job),
       run_id: job.run_id,
       run_attempt: job.run_attempt,
       run_url: link(base, "/actions/runs/", job.run_id, @run_id),
       pull_request: pull_request || no_pull_request(job.event),
-      pull_request_title: job.pull_request_title,
+      pull_request_title: known_name(job.pull_request_title),
       pull_request_url: pull_request && base && "#{base}/pull/#{pull_request}",
       branch: branch(job),
       short_sha: short_sha(job.sha),
@@ -76,6 +76,30 @@ defmodule Dashboard.JobDetails do
       runner: job.runner
     }
   end
+
+  @doc """
+  What a job's row says about it: the job (or its workflow, when the job's name
+  is unknown), and what it runs for, a pull request or else a branch. `nil`
+  when neither is known.
+  """
+  @spec summary(SlotRecord.t()) :: %{job: String.t() | nil, subject: String.t() | nil} | nil
+  def summary(%SlotRecord{job: %Job{} = job}) do
+    summary = %{
+      job: known_name(job.job) || known_name(job.workflow),
+      subject: subject(job, pull_request(job))
+    }
+
+    if summary.job || summary.subject, do: summary
+  end
+
+  defp subject(job, nil), do: branch(job)
+
+  defp subject(%Job{pull_request_title: title}, number),
+    do: Enum.join(["##{number}" | List.wrap(known_name(title))], " ")
+
+  # A document from elsewhere (a relay push) may hold a blank name: unknown.
+  defp known_name(nil), do: nil
+  defp known_name(name), do: if(String.trim(name) != "", do: name)
 
   @doc """
   The pull request a job belongs to: the number the hook read from the event
