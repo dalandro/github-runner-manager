@@ -184,6 +184,37 @@ SCRIPT
   [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
 }
 
+@test "a df that cannot be killed does not hang the status" {
+  export GRM_SYSTEMCTL=true
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  # Like a df stuck in the kernel: out of the time limit's reach, pipe still open.
+  cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
+#!/usr/bin/env bash
+setsid sleep 60 &
+echo $! > "$BATS_TEST_TMPDIR/stuck"
+wait
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run timeout 30 "$GRM_ROOT/bin/grm-status" --json
+  kill "$(cat "$BATS_TEST_TMPDIR/stuck")" || true
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
+@test "a df that fails gives no disk reading, whatever it printed" {
+  export GRM_SYSTEMCTL=true
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  printf '#!/usr/bin/env bash\nprintf " Avail\\n 2048\\n"\nexit 1\n' > "$BATS_TEST_TMPDIR/stubs/df"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run "$GRM_ROOT/bin/grm-status" --json
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
 @test "json status carries recent events, escaped, newest last and capped at fifty" {
   export GRM_SYSTEMCTL=true
   mkdir -p "$GRM_STATE_DIR"

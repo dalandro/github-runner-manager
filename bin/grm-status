@@ -31,10 +31,15 @@ get_lock_state() {
 }
 
 # GNU df prints a heading and the space available to this user in MiB. The time
-# limit is for a network disk that has stopped answering.
+# limit is for a network disk that has stopped answering. It covers the reader
+# too: a df stuck in the kernel cannot be killed and keeps the pipe open.
 get_disk_available_mb() {
-  LC_ALL=C timeout -k 1 2 df --block-size=1048576 --output=avail -- "$GRM_DISK_PATH" 2>/dev/null |
-    awk 'NR == 2 && NF == 1 && $1 ~ /^[0-9]+$/ {print $1; found=1} END {exit !found}'
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  LC_ALL=C timeout -k 1 2 bash -c '
+    set -o pipefail
+    df --block-size=1048576 --output=avail -- "$1" 2>/dev/null | {
+      read -r _ && read -r available && [[ $available =~ ^[0-9]+$ ]] && printf "%s\n" "$available"
+    }' _ "$GRM_DISK_PATH"
 }
 
 render_text() {
