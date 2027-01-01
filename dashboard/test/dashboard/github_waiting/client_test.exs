@@ -33,16 +33,15 @@ defmodule Dashboard.GitHubWaiting.ClientTest do
 
   @token "invented_token_for_tests_only"
 
-  setup do
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: directory} do
     server =
       start_supervised!(
         {Bandit, plug: {FakeGitHub, self()}, ip: :loopback, port: 0, startup_log: false}
       )
 
     {:ok, {_address, port}} = ThousandIsland.listener_info(server)
-    directory = Path.join(System.tmp_dir!(), "grm-token-#{System.unique_integer([:positive])}")
-    File.mkdir!(directory)
-    on_exit(fn -> File.rm_rf!(directory) end)
 
     file = Path.join(directory, "token")
     File.write!(file, @token <> "\n")

@@ -72,12 +72,12 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
     assert log =~ "it refused the token"
   end
 
-  test "a refusal is logged without the token" do
+  @tag :tmp_dir
+  test "a refusal is logged without the token", %{tmp_dir: directory} do
     token = "invented_token_for_tests_only"
-    file = Path.join(System.tmp_dir!(), "grm-token-#{System.unique_integer([:positive])}")
+    file = Path.join(directory, "token")
     File.write!(file, token <> "\n")
     File.chmod!(file, 0o600)
-    on_exit(fn -> File.rm!(file) end)
 
     refuse = fn conn, _options -> Plug.Conn.send_resp(conn, 404, "{}") end
     options = [plug: refuse, ip: :loopback, port: 0, startup_log: false]
