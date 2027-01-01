@@ -2,7 +2,7 @@
 
 A local, read-only web page that answers at a glance what the gates are doing:
 which runners are up, busy or idle; how full the slot pool is and who holds how
-many units; who is waiting, in admission order, and for how long; who has the
+many units; who is waiting, in ticket order, and for how long; who has the
 device lock, for how long, and whether the watchdog considers it stale; load and
 memory against the gate thresholds; and the most recent events.
 
@@ -158,7 +158,7 @@ the seam in one place.
 | LiveView (chosen) | Server-rendered and pushed on change, so the page never shows a half-updated picture and needs no client code of its own. One read serves all pages. State parsing and derived values are plain, testable Elixir. Costs an Elixir toolchain on the host. |
 | Static page polling the JSON | Smallest footprint and no toolchain, but still needs something to serve the JSON locally, moves all derivation into untested browser script, and each open page polls on its own. |
 | Terminal UI | No browser needed; poor on a phone over a tunnel, and no better than `grm-status --watch`, which already exists. |
-| Prometheus and Grafana | Right for history and alerting across hosts. Two more services to run and secure on a modest machine, and a queue in admission order or a lock holder is awkward as time series. |
+| Prometheus and Grafana | Right for history and alerting across hosts. Two more services to run and secure on a modest machine, and a queue in ticket order or a lock holder is awkward as time series. |
 
 ### Dependencies
 
@@ -200,8 +200,10 @@ follow the system setting; the header button overrides it.
   match runners through their worker process id.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
-  the maximum wait. **Queue** lists admission order, each job's name and pull
-  request or branch, and wait times.
+  the maximum wait. **Queue** lists jobs asking for their units back after
+  the device first, then the others, each by ticket, with the job's name and
+  pull request or branch, and wait times. Repositories in `slots/first`
+  ([job slots](job-slots.md)) go in earlier than their place shows.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,
   or focus its name and press Enter. It is a drawer at the right on a wide
