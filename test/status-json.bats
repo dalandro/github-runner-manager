@@ -176,7 +176,7 @@ SCRIPT
   [ "$(json 'document["host"]["disk_available_mb"]')" = 3072 ]
   [[ $output != *'build volume'* ]]
   run "$GRM_ROOT/bin/grm-status"
-  [[ $output == *'disk free: 3072 MB'* ]]
+  [[ $output == *'disk free: 3072 MiB'* ]]
 
   run env GRM_CONFIG=/dev/null "$GRM_ROOT/bin/grm-status" --json
   [ "$(json 'document["host"]["disk_available_mb"]')" = 2048 ]

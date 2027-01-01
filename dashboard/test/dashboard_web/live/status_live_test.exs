@@ -117,7 +117,7 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#strip-waiting", "3 waiting")
       refute has_element?(view, ".tile")
 
-      assert has_element?(view, "#disk-available", "721 GB")
+      assert has_element?(view, "#disk-available", "721 GiB")
       assert has_element?(view, "#gate", "Heavy steps may start")
       refute has_element?(view, "#gate.gate-warn")
       refute has_element?(view, "#quiet")

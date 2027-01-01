@@ -465,9 +465,9 @@ defmodule Dashboard.OverviewTest do
 
   describe "format_disk/1" do
     test "drops the decimal once it stops mattering" do
-      assert Overview.format_disk(738_304) == "721 GB"
-      assert Overview.format_disk(10 * 1024) == "10 GB"
-      assert Overview.format_disk(4_710) == "4.6 GB"
+      assert Overview.format_disk(738_304) == "721 GiB"
+      assert Overview.format_disk(10 * 1024) == "10 GiB"
+      assert Overview.format_disk(4_710) == "4.6 GiB"
       assert Overview.format_disk(nil) == "Unavailable"
     end
   end

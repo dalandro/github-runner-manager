@@ -63,7 +63,7 @@ render_text() {
     printf 'unavailable\n'
   fi
   if disk_available=$(get_disk_available_mb); then
-    printf 'disk free: %s MB\n' "$disk_available"
+    printf 'disk free: %s MiB\n' "$disk_available"
   else
     printf 'disk free: unavailable\n'
   fi
