@@ -387,10 +387,10 @@ defmodule Dashboard.OverviewTest do
     test "a load gate holding heavy steps turns the verdict amber" do
       status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
 
-      verdict = Overview.verdict(status, Fixtures.now())
+      # Five minutes earlier no job is slow, so only the gate can turn it.
+      verdict = Overview.verdict(status, Fixtures.now() - 300)
 
-      assert verdict.level == :waiting
-      assert verdict.headline =~ "heavy steps held"
+      assert %{level: :waiting, headline: "2 jobs running, heavy steps held"} = verdict
       assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
     end
 
