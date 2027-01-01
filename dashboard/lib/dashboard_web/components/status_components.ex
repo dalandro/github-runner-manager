@@ -591,16 +591,9 @@ defmodule DashboardWeb.StatusComponents do
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, {job_and_ticket(@record)}, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {JobDetails.job_and_ticket(@record)}, job details</span>
     </button>
     """
-  end
-
-  defp job_and_ticket(record) do
-    case JobDetails.summary(record) do
-      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
-      _unknown -> "ticket #{record.ticket}"
-    end
   end
 
   attr :record, SlotRecord, required: true

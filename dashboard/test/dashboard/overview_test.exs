@@ -403,6 +403,21 @@ defmodule Dashboard.OverviewTest do
       assert "Slower than any recent run: org/web-app" in verdict.details
     end
 
+    test "a slow job says which one it is when its repository has another job" do
+      # Both running jobs are org/web-app's now; only one of them is slow.
+      status =
+        running_status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.map(records, &Map.put(&1, "label", "org/web-app"))
+          end)
+        end)
+
+      verdict = Overview.verdict(status, Fixtures.now())
+
+      assert verdict.headline == "2 jobs running, 1 job slower than any recent run"
+      assert "Slower than any recent run: org/web-app (build, ticket 41)" in verdict.details
+    end
+
     test "a job past its expected time but not its slowest run stays green" do
       # org/web-app is 170 s in: its median is 162 s, its slowest run 171 s.
       verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 24)

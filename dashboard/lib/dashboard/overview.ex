@@ -96,7 +96,8 @@ defmodule Dashboard.Overview do
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
 
-    slow = status.slots |> jobs() |> Enum.filter(&JobDetails.slowest?(&1, now))
+    jobs = jobs(status.slots)
+    slow = Enum.filter(jobs, &JobDetails.slowest?(&1, now))
 
     warnings =
       [
@@ -138,7 +139,7 @@ defmodule Dashboard.Overview do
         ),
         if(gate.state == :holding, do: gate.sentence),
         if(slow != [],
-          do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", & &1.label)
+          do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", &name_among(&1, jobs))
         )
       ]
       |> Enum.reject(&is_nil/1)
@@ -179,6 +180,13 @@ defmodule Dashboard.Overview do
 
   defp counted(1, word), do: "1 #{word}"
   defp counted(count, word), do: "#{count} #{word}s"
+
+  # The repository, and which of its jobs when it has more than one.
+  defp name_among(job, jobs) do
+    if Enum.count(jobs, &(&1.label == job.label)) > 1,
+      do: "#{job.label} (#{JobDetails.job_and_ticket(job)})",
+      else: job.label
+  end
 
   defp lock_holder_detail(%DeviceLock{state: :held, holder: %{alive: true} = holder}),
     do: ", held by #{holder.repository}"

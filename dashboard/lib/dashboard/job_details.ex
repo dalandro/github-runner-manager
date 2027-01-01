@@ -103,6 +103,18 @@ defmodule Dashboard.JobDetails do
     if summary.job || summary.subject, do: summary
   end
 
+  @doc """
+  What tells a job from another job of the same repository: its name when known,
+  and its ticket, which no other job has.
+  """
+  @spec job_and_ticket(SlotRecord.t()) :: String.t()
+  def job_and_ticket(%SlotRecord{} = record) do
+    case summary(record) do
+      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
+      _unknown -> "ticket #{record.ticket}"
+    end
+  end
+
   defp subject(job, nil), do: branch(job)
 
   defp subject(%Job{pull_request_title: title}, number),
