@@ -66,9 +66,13 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
       assert Poller.delay(@settings, {:error, :unreachable}, 9, 0) == 900_000
     end
 
-    test "waits out a rate limit, for an hour at most" do
+    test "waits out a rate limit, however long" do
       assert Poller.delay(@settings, {:error, {:rate_limited, 1_800}}, 1, 0) == 1_801_000
-      assert Poller.delay(@settings, {:error, {:rate_limited, 99_999}}, 1, 0) == 3_600_000
+      assert Poller.delay(@settings, {:error, {:rate_limited, 7_200}}, 1, 0) == 7_201_000
+      # Anything a timer cannot hold would stop the poller.
+      assert Poller.delay(@settings, {:error, {:rate_limited, 9_999_999_999}}, 1, 0) ==
+               4_294_967_295
+
       assert Poller.delay(@settings, {:error, {:rate_limited, nil}}, 1, 0) == 240_000
     end
   end

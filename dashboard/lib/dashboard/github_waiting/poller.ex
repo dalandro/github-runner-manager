@@ -11,7 +11,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
 
   The wait between counts is two minutes, and longer after a count that took
   many requests, so a working count never passes 2,000 requests an hour.
-  Failures double the wait up to 15 minutes; a rate limit is waited out.
+  Failures double the wait up to 15 minutes; a rate limit is waited out in full,
+  however long GitHub says.
 
   Options: `:count`, a function of no arguments (required); `:interval`,
   `:max_backoff` and `:deadline` in milliseconds; `:name`.
@@ -25,7 +26,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
   alias Dashboard.GitHubWaiting.Client
 
   @ms_per_request div(3_600_000, 2_000)
-  @max_rate_limit_ms 3_600_000
+  # The longest wait a timer takes, about 49 days.
+  @max_timer_ms 4_294_967_295
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options),
@@ -143,7 +145,7 @@ defmodule Dashboard.GitHubWaiting.Poller do
 
     case reason do
       {:rate_limited, until} when is_integer(until) ->
-        max(backoff, min((until - now + 1) * 1_000, @max_rate_limit_ms))
+        max(backoff, min((until - now + 1) * 1_000, @max_timer_ms))
 
       _other ->
         backoff
