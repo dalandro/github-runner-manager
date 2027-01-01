@@ -667,10 +667,11 @@ defmodule DashboardWeb.StatusComponents do
         <div>
           <dt>Run</dt>
           <dd>
-            <.maybe_link href={@details.run_url}>{known(@details.run_id)}</.maybe_link>
+            {known(@details.run_id)}
             <span :if={@details.run_attempt && @details.run_attempt > 1} class="muted">
               · attempt {@details.run_attempt}
             </span>
+            <%!-- The run's one link: GitHub's page for it, with its cancel button. --%>
             <div :if={@details.run_url}>
               <.maybe_link href={@details.run_url}>Cancel on GitHub</.maybe_link>
             </div>
