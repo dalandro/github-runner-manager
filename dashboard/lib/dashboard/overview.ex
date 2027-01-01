@@ -177,9 +177,7 @@ defmodule Dashboard.Overview do
   defp from_github(%{waiting: waiting, uncounted: uncounted}), do: {waiting || 0, uncounted}
   defp from_github(_off_or_unknown), do: {0, []}
 
-  @doc "Says which runners' jobs on GitHub cannot be counted, and why."
-  @spec uncounted_words([String.t(), ...]) :: String.t()
-  def uncounted_words(names),
+  defp uncounted_words(names),
     do: "GitHub jobs for #{Enum.join(names, ", ")} can't be counted: no labels in GRM_RUNNERS"
 
   # Jobs running, counted once per process: listed runners running a job,

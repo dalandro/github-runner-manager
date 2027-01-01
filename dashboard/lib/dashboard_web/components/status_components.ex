@@ -258,8 +258,11 @@ defmodule DashboardWeb.StatusComponents do
     count =
       if waiting, do: ["#{waiting} on GitHub, #{Overview.format_duration(age)} ago"], else: []
 
-    count ++ if(uncounted != [], do: [Overview.uncounted_words(uncounted)], else: [])
+    count ++ if(uncounted != [], do: [uncounted_words(length(uncounted))], else: [])
   end
+
+  # Short, for a third of a phone's width: the verdict names them and says why.
+  defp uncounted_words(count), do: "jobs of #{count} #{plural(count, "runner")} not counted"
 
   defp github_tone?(%{waiting: waiting, uncounted: uncounted}),
     do: (waiting || 0) > 0 or uncounted != []
