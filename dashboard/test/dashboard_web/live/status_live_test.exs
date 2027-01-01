@@ -270,6 +270,9 @@ defmodule DashboardWeb.StatusLiveTest do
     end
 
     test "one job in the bar needs no key to its fills", %{conn: conn, snapshot: snapshot} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, ".pool-key")
+
       status =
         Fixtures.status(fn document ->
           update_in(document, ["slots", "records"], fn records ->
@@ -278,7 +281,6 @@ defmodule DashboardWeb.StatusLiveTest do
         end)
 
       publish(%{snapshot | status: status})
-      {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#slots .pool .cell-held-a")
       refute has_element?(view, ".pool-key")
