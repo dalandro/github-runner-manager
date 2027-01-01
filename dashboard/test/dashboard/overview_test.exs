@@ -554,6 +554,24 @@ defmodule Dashboard.OverviewTest do
       assert "Slower than any recent run: org/web-app" in queue.details
     end
 
+    test "jobs held by GitHub keep the headline; held steps and a slow job are in the details" do
+      status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+      verdict = Overview.verdict(status, Fixtures.now(), on_github(5))
+
+      assert %{level: :waiting, headline: "5 jobs waiting on GitHub"} = verdict
+      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+      assert "Slower than any recent run: org/web-app" in verdict.details
+    end
+
+    test "a count of 0 or no answer from GitHub leaves the warning headline" do
+      status = running_status(& &1)
+
+      for reading <- [on_github(0), :asking, :unavailable] do
+        assert %{level: :warning, headline: "2 jobs running, 1 job slower than any recent run"} =
+                 Overview.verdict(status, Fixtures.now(), reading)
+      end
+    end
+
     defp held_lock(alive) do
       %{
         "state" => "held",
