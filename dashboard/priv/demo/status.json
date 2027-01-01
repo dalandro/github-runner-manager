@@ -6,7 +6,9 @@
     "load_1m": 4.31,
     "max_load": 6,
     "memory_available_mb": 5270,
-    "min_memory_mb": 3072
+    "min_memory_mb": 3072,
+    "disk_available_mb": 738304,
+    "disk_configured": false
   },
   "runners": [
     {

@@ -946,6 +946,12 @@ defmodule DashboardWeb.StatusComponents do
           verdict={memory_verdict(@readings.memory)}
           problem={@gate.tone == :warn and @readings.memory != :ok}
         />
+        <div id="disk-available">
+          <p class="meter-label">
+            Free on the {if @host.disk_configured, do: "GRM_DISK_PATH", else: "runners'"} disk
+          </p>
+          <p class="meter-value">{Overview.format_disk(@host.disk_available_mb)}</p>
+        </div>
       </div>
       <p class="muted">
         <code>wait-for-load</code>

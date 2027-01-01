@@ -459,4 +459,10 @@ defmodule Dashboard.Overview do
   @spec format_memory(non_neg_integer() | nil) :: String.t()
   def format_memory(nil), do: "—"
   def format_memory(megabytes), do: :erlang.float_to_binary(megabytes / 1024, decimals: 1)
+
+  @doc "Free disk space for a person: whole GiB, with one decimal below ten."
+  @spec format_disk(non_neg_integer() | nil) :: String.t()
+  def format_disk(nil), do: "Unavailable"
+  def format_disk(megabytes) when megabytes < 10 * 1024, do: "#{format_memory(megabytes)} GiB"
+  def format_disk(megabytes), do: "#{div(megabytes, 1024)} GiB"
 end

@@ -551,6 +551,15 @@ defmodule Dashboard.OverviewTest do
     end
   end
 
+  describe "format_disk/1" do
+    test "drops the decimal once it stops mattering" do
+      assert Overview.format_disk(738_304) == "721 GiB"
+      assert Overview.format_disk(10 * 1024) == "10 GiB"
+      assert Overview.format_disk(4_710) == "4.6 GiB"
+      assert Overview.format_disk(nil) == "Unavailable"
+    end
+  end
+
   describe "times_limit/2" do
     test "says how far over the limit a reading is, since the meter saturates" do
       assert Overview.times_limit(15.36, 8) == "1.9× the limit"

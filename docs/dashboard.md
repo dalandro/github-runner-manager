@@ -5,8 +5,8 @@ which runners are up, busy or idle; how full the slot pool is and who holds how
 many units; who is waiting and for how long (jobs back from the device first,
 then by ticket; a repository [let in first](job-slots.md) can still enter
 earlier); who has the device lock, for how long, and whether the watchdog
-considers it stale; load and memory against the gate thresholds; and the most
-recent events.
+considers it stale; load and memory against the gate thresholds; free disk
+space; and the most recent events.
 
 ![Dashboard with demo data](images/dashboard-desktop-light.png)
 
@@ -128,9 +128,9 @@ time. Pages keep a one-second clock, so waits and hold times count up between
 readings without a message from the gates. One reading serves every open page.
 
 The header's "updated · last change" separates the last successful host read
-from the last change to runners, slots, queue, lock or events. Load and memory
-are sampled without moving the change time; failure or recovery to the same
-picture does not move it either.
+from the last change to runners, slots, queue, lock or events. Load,
+memory and disk space are sampled without moving the change time; failure or
+recovery to the same picture does not move it either.
 
 **When reading fails** the last good reading stays on screen; the verdict turns
 to "Stale data", with its age and the read error. Retries back off
@@ -146,7 +146,8 @@ test checks that it has exactly the shape real `--json` output has.
 ### Polling, not file watching
 
 Watching the state directory looks cheaper but would miss most of what the page
-shows. Load and memory come from `/proc`. Whether a holder is still alive is
+shows. Load and memory come from `/proc`, disk space
+from `df`. Whether a holder is still alive is
 process state: a crashed job changes no file until the next gate command reaps
 it. Runner state is systemd's. Wait times change with the clock. A watcher would
 therefore need a timer as well, plus a dependency and its platform quirks, to
@@ -240,6 +241,8 @@ follow the system setting; the header button overrides it.
   idle. Only actual holding is amber: an idle host has no work to delay.
   Reasons name load/memory limits or missing readings. The meters label their
   threshold at mid-scale; load at or above its limit also shows the multiple.
+  *Free on the runners' disk* becomes *Free on the GRM_DISK_PATH disk* when that
+  setting names another; no gate checks it, so it has no threshold and never turns amber.
 - **Quiet**: empty queue, unused slots, free/absent device lock and empty events
   become muted rows below the cards, in that order. No empty cards or pool.
 - **Freshness**: "updated" is the last successful read of the host; "last
