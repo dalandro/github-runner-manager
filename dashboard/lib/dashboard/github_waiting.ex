@@ -24,7 +24,13 @@ defmodule Dashboard.GitHubWaiting do
   @type current :: nil | :asking | :unavailable | non_neg_integer()
 
   @type count :: %{waiting: non_neg_integer(), requests: pos_integer()}
-  @type error :: Client.error() | :incomplete | :too_many_runs | {:bad_runner, String.t()}
+  @type error ::
+          Client.error()
+          | :no_runners
+          | :incomplete
+          | :too_many_repositories
+          | :too_many_runs
+          | {:bad_runner, String.t()}
 
   @doc "A reading as of `now`: one older than ten minutes no longer counts."
   @spec current(reading() | nil, non_neg_integer()) :: current()
@@ -41,11 +47,15 @@ defmodule Dashboard.GitHubWaiting do
   """
   @spec count([String.t()], [String.t()], (String.t() -> {:ok, map()} | {:error, Client.error()})) ::
           {:ok, count()} | {:error, error()}
+  def count([], _implied, _get), do: {:error, :no_runners}
+
   def count(runners, implied, get) do
     with {:ok, repositories} <- repositories(runners, implied),
+         for_runs = map_size(repositories) * length(@run_statuses),
+         :ok <- within_budget(for_runs, :too_many_repositories),
          {:ok, runs} <- runs(Map.keys(repositories), get),
-         requests = map_size(repositories) * length(@run_statuses) + length(runs),
-         :ok <- within_budget(requests),
+         requests = for_runs + length(runs),
+         :ok <- within_budget(requests, :too_many_runs),
          {:ok, jobs} <- jobs(runs, get) do
       waiting =
         for {repository, job} <- jobs,
@@ -110,8 +120,10 @@ defmodule Dashboard.GitHubWaiting do
     end
   end
 
-  defp within_budget(requests) when requests > @max_requests, do: {:error, :too_many_runs}
-  defp within_budget(_requests), do: :ok
+  # Checked before the requests it is about, so nothing is spent on a count
+  # that cannot be finished.
+  defp within_budget(requests, reason) when requests > @max_requests, do: {:error, reason}
+  defp within_budget(_requests, _reason), do: :ok
 
   # Everything `fun` finds, or the first error.
   defp collect(items, fun) do

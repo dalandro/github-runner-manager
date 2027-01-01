@@ -67,7 +67,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
       count: Keyword.fetch!(options, :count),
       interval: Keyword.get(options, :interval, 120_000),
       max_backoff: Keyword.get(options, :max_backoff, 900_000),
-      deadline: Keyword.get(options, :deadline, 60_000),
+      # A second for each of the 150 requests the largest count may take.
+      deadline: Keyword.get(options, :deadline, 150_000),
       reading: :asking,
       failures: 0,
       task: nil
@@ -160,6 +161,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
   defp describe({:rate_limited, _until}), do: "its rate limit is reached"
   defp describe({:bad_runner, line}), do: "no owner/repository in this runner: #{line}"
   defp describe(:incomplete), do: "a repository has over 100 runs, or a run over 100 jobs"
+  defp describe(:no_runners), do: "GRM_RUNNERS lists no runners"
+  defp describe(:too_many_repositories), do: "GRM_RUNNERS names more than 75 repositories"
   defp describe(:too_many_runs), do: "too many active runs to look through"
   defp describe(reason), do: "#{reason}"
 end

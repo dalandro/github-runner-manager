@@ -48,6 +48,17 @@ defmodule Dashboard.GitHubWaitingTest do
       assert {:error, :too_many_runs} = GitHubWaiting.count(@runners, @implied, get)
     end
 
+    test "asks nothing when the repositories alone pass its budget" do
+      get = fn path -> flunk("asked for #{path}") end
+      runners = for number <- 1..76, do: "r#{number} garden/plot-#{number} 1 self-hosted"
+      assert {:error, :too_many_repositories} = GitHubWaiting.count(runners, @implied, get)
+    end
+
+    test "no runners is an error, not an empty queue" do
+      get = fn path -> flunk("asked for #{path}") end
+      assert {:error, :no_runners} = GitHubWaiting.count([], @implied, get)
+    end
+
     test "a runner line without owner/repository is an error, not a request" do
       get = fn path -> flunk("asked for #{path}") end
       assert {:error, {:bad_runner, _line}} = GitHubWaiting.count(["x fern 1"], @implied, get)
