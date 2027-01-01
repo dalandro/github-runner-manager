@@ -43,16 +43,27 @@ defmodule Dashboard.Status do
           | {:invalid_field, String.t()}
 
   defmodule Host do
-    @moduledoc "Load and memory readings with the thresholds `wait-for-load` applies."
+    @moduledoc """
+    Load and memory readings with the thresholds `wait-for-load` applies, and
+    the free disk space, which no gate checks.
+    """
     @enforce_keys [:cpus, :load_1m, :max_load, :memory_available_mb, :min_memory_mb]
-    defstruct [:cpus, :load_1m, :max_load, :memory_available_mb, :min_memory_mb]
+    defstruct [
+      :cpus,
+      :load_1m,
+      :max_load,
+      :memory_available_mb,
+      :min_memory_mb,
+      :disk_available_mb
+    ]
 
     @type t :: %__MODULE__{
             cpus: pos_integer() | nil,
             load_1m: number() | nil,
             max_load: number() | nil,
             memory_available_mb: non_neg_integer() | nil,
-            min_memory_mb: non_neg_integer() | nil
+            min_memory_mb: non_neg_integer() | nil,
+            disk_available_mb: non_neg_integer() | nil
           }
   end
 
@@ -253,7 +264,10 @@ defmodule Dashboard.Status do
       load_1m: optional_number!(host, "load_1m"),
       max_load: optional_number!(host, "max_load"),
       memory_available_mb: optional_integer!(host, "memory_available_mb"),
-      min_memory_mb: optional_integer!(host, "min_memory_mb")
+      min_memory_mb: optional_integer!(host, "min_memory_mb"),
+      # Older hosts do not report it.
+      disk_available_mb:
+        host |> Map.put_new("disk_available_mb", nil) |> optional_integer!("disk_available_mb")
     }
   end
 

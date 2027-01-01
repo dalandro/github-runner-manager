@@ -25,6 +25,7 @@ load_config() {
   done
   GRM_CONFIG=$(readlink -m "$GRM_CONFIG")
   : "${GRM_RUNNERS_DIR:=$HOME/runners}"
+  : "${GRM_DISK_PATH:=$GRM_RUNNERS_DIR}"
   if ! declare -p GRM_RUNNERS &>/dev/null; then GRM_RUNNERS=(); fi
   : "${GRM_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/github-runner-manager}"
   : "${GRM_SLOTS_CAPACITY:=6}" "${GRM_SLOTS_MAX_WAIT:=2700}" "${GRM_SLOTS_POLL:=1}"

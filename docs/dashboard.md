@@ -4,7 +4,7 @@ A local, read-only web page that answers at a glance what the gates are doing:
 which runners are up, busy or idle; how full the slot pool is and who holds how
 many units; who is waiting, in admission order, and for how long; who has the
 device lock, for how long, and whether the watchdog considers it stale; load and
-memory against the gate thresholds; and the most recent events.
+memory against the gate thresholds; free disk space; and the most recent events.
 
 ![Dashboard with demo data](images/dashboard-desktop-light.png)
 
@@ -230,6 +230,8 @@ follow the system setting; the header button overrides it.
   idle. Only actual holding is amber: an idle host has no work to delay.
   Reasons name load/memory limits or missing readings. The meters label their
   threshold at mid-scale; load at or above its limit also shows the multiple.
+  *Disk free* is the disk the runners are on, or the one `GRM_DISK_PATH`
+  names; no gate checks it, so it has no threshold and never turns amber.
 - **Quiet**: empty queue, unused slots, free/absent device lock and empty events
   become muted rows below the cards, in that order. No empty cards or pool.
 - **Freshness**: "updated" is the last successful read of the host; "last

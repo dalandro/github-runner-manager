@@ -117,6 +117,7 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#strip-waiting", "3 waiting")
       refute has_element?(view, ".tile")
 
+      assert has_element?(view, "#disk-available", "721 GB")
       assert has_element?(view, "#gate", "Heavy steps may start")
       refute has_element?(view, "#gate.gate-warn")
       refute has_element?(view, "#quiet")
@@ -353,6 +354,18 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#gate", "Would hold heavy steps: load 9.00, limit 6")
     refute has_element?(view, "#gate.gate-warn")
     assert has_element?(view, "#meter-load", "1.5× the limit")
+  end
+
+  test "an older host reading shows disk space as unavailable", %{conn: conn} do
+    status =
+      Fixtures.status(
+        &update_in(&1, ["host"], fn host -> Map.delete(host, "disk_available_mb") end)
+      )
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#disk-available", "Unavailable")
   end
 
   test "the gate is a warning when it holds heavy steps while jobs run", %{conn: conn} do

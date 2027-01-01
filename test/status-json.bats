@@ -155,6 +155,35 @@ fake_proc() {
   [ "$(json 'document["host"]["load_1m"], document["host"]["memory_available_mb"]')" = "(None, None)" ]
 }
 
+@test "status reads free disk on the runner filesystem or the configured path" {
+  export GRM_SYSTEMCTL=true GRM_CONFIG="$BATS_TEST_TMPDIR/config.env"
+  printf 'GRM_DISK_PATH="$GRM_STATE_DIR/build volume"\n' > "$GRM_CONFIG"
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
+#!/usr/bin/env bash
+case "${!#}" in
+  "$GRM_RUNNERS_DIR") available=2048;;
+  "$GRM_STATE_DIR/build volume") available=3072;;
+  *) exit 1;;
+esac
+printf ' Avail\n %s\n' "$available"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run "$GRM_ROOT/bin/grm-status" --json --public
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"]')" = 3072 ]
+  [[ $output != *'build volume'* ]]
+  run "$GRM_ROOT/bin/grm-status"
+  [[ $output == *'disk free: 3072 MB'* ]]
+
+  run env GRM_CONFIG=/dev/null "$GRM_ROOT/bin/grm-status" --json
+  [ "$(json 'document["host"]["disk_available_mb"]')" = 2048 ]
+  run env GRM_DISK_PATH=/missing "$GRM_ROOT/bin/grm-status" --json
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
 @test "json status carries recent events, escaped, newest last and capped at fifty" {
   export GRM_SYSTEMCTL=true
   mkdir -p "$GRM_STATE_DIR"
