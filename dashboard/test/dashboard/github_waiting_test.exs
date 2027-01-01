@@ -75,7 +75,9 @@ defmodule Dashboard.GitHubWaitingTest do
 
     test "a runner line without owner/repository is an error, not a request" do
       get = fn path -> flunk("asked for #{path}") end
-      assert {:error, {:bad_runner, _line}} = GitHubWaiting.count(["x fern 1"], @implied, get)
+
+      for line <- ["x fern 1", "x fern 1 self-hosted"],
+          do: assert({:error, {:bad_runner, ^line}} = GitHubWaiting.count([line], @implied, get))
     end
   end
 

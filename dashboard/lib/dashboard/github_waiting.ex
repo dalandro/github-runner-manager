@@ -73,9 +73,11 @@ defmodule Dashboard.GitHubWaiting do
   def count([], _implied, _get), do: {:error, :no_runners}
 
   def count(runners, implied, get) do
-    {labelled, unlabelled} = Enum.split_with(runners, &labels?/1)
+    {labelled, unlabelled} = Enum.split_with(runners, &(own_labels(&1) != []))
 
-    with {:ok, repositories} <- repositories(labelled, implied),
+    # All lines are read first, so a malformed one is reported either way.
+    with {:ok, _all} <- repositories(runners, implied),
+         {:ok, repositories} <- repositories(labelled, implied),
          for_runs = map_size(repositories) * length(@run_statuses),
          :ok <- within_budget(for_runs, :too_many_repositories),
          {:ok, runs} <- runs(Map.keys(repositories), get),
@@ -99,16 +101,16 @@ defmodule Dashboard.GitHubWaiting do
     end
   end
 
-  # A malformed line counts as labelled, so that it is reported as malformed.
-  defp labels?(line), do: not match?([_name, _repository, _units], String.split(line))
+  # A `GRM_RUNNERS` line: name, owner/repository, units, comma-separated labels.
+  defp own_labels(line),
+    do: line |> String.split() |> Enum.at(3, "") |> String.split(",", trim: true)
 
   # Each repository with the label sets of its runners.
   defp repositories(runners, implied) do
     collect(runners, fn line ->
-      with [_name, repository | rest] <- String.split(line),
+      with [_name, repository | _rest] <- String.split(line),
            true <- repository =~ ~r{\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z} do
-        own = rest |> Enum.at(1, "") |> String.split(",", trim: true)
-        {:ok, [{String.downcase(repository), labels(own ++ implied)}]}
+        {:ok, [{String.downcase(repository), labels(own_labels(line) ++ implied)}]}
       else
         _malformed -> {:error, {:bad_runner, line}}
       end
