@@ -331,6 +331,49 @@ defmodule Dashboard.OverviewTest do
                Overview.verdict(Fixtures.idle_status(), Fixtures.now())
     end
 
+    defp on_github(waiting, uncounted \\ []),
+      do: %{waiting: waiting, uncounted: uncounted, age: 90}
+
+    test "jobs GitHub is holding are waiting too, with the count's age" do
+      idle = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(5))
+      assert %{level: :waiting, headline: "5 jobs waiting on GitHub"} = idle
+      assert "5 jobs on GitHub waiting for a runner, counted 1m 30s ago" in idle.details
+
+      none = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(0))
+      assert none.headline == "All clear: nothing running, nothing waiting"
+    end
+
+    test "jobs waiting here and on GitHub are told apart, never added up" do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+          end)
+        end)
+
+      verdict = Overview.verdict(status, Fixtures.now(), on_github(5))
+      assert verdict.headline == "3 jobs waiting here · 5 jobs waiting on GitHub"
+      assert Overview.verdict(status, Fixtures.now()).headline == "3 jobs waiting"
+    end
+
+    test "a runner GitHub's count leaves out is named, and only this host is called clear" do
+      verdict = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(0, ["api"]))
+
+      assert verdict.headline == "All clear here: nothing running, nothing waiting"
+
+      assert "GitHub jobs for api can't be counted: no labels in GRM_RUNNERS" in verdict.details
+    end
+
+    test "without GitHub's answer, only this host is called clear" do
+      asking = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), :asking)
+      assert asking.headline == "All clear here: nothing running, nothing waiting"
+
+      verdict = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), :unavailable)
+
+      assert verdict.headline == "All clear here: nothing running, nothing waiting"
+      assert "GitHub couldn't be asked, so jobs it is holding are not counted" in verdict.details
+    end
+
     test "running jobs with nobody waiting are all clear, with the free units" do
       verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 300)
 
@@ -509,6 +552,24 @@ defmodule Dashboard.OverviewTest do
 
       assert %{level: :waiting, headline: "3 jobs waiting"} = queue
       assert "Slower than any recent run: org/web-app" in queue.details
+    end
+
+    test "jobs held by GitHub keep the headline; held steps and a slow job are in the details" do
+      status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+      verdict = Overview.verdict(status, Fixtures.now(), on_github(5))
+
+      assert %{level: :waiting, headline: "5 jobs waiting on GitHub"} = verdict
+      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+      assert "Slower than any recent run: org/web-app" in verdict.details
+    end
+
+    test "a count of 0 or no answer from GitHub leaves the warning headline" do
+      status = running_status(& &1)
+
+      for reading <- [on_github(0), :asking, :unavailable] do
+        assert %{level: :warning, headline: "2 jobs running, 1 job slower than any recent run"} =
+                 Overview.verdict(status, Fixtures.now(), reading)
+      end
     end
 
     defp held_lock(alive) do

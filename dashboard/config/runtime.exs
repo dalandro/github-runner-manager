@@ -100,5 +100,17 @@ if config_env() != :test do
         source: source,
         # Never faster than twice a second: each read runs the status command.
         interval: max(String.to_integer(System.get_env("GRM_DASHBOARD_INTERVAL_MS", "2000")), 500)
+
+      # Counts the jobs GitHub is holding too; off without a token file, and
+      # never beside the demo's invented reading.
+      # bin/grm-dashboard passes GRM_RUNNERS on, one runner per line.
+      token_file = System.get_env("GRM_GITHUB_TOKEN_FILE", "")
+
+      if token_file != "" and match?({Dashboard.Source.Command, _options}, source) do
+        config :dashboard, :github_waiting,
+          token_file: token_file,
+          api_url: System.get_env("GRM_GITHUB_API_URL", "https://api.github.com"),
+          runners: String.split(System.get_env("GRM_GITHUB_RUNNERS", ""), "\n", trim: true)
+      end
   end
 end

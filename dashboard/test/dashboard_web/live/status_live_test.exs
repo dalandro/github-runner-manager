@@ -455,6 +455,48 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#job-43", "slot units: 2 of 2 in the queue")
     end
 
+    test "waiting shows GitHub's count beside the host's, and never a 0 it did not get", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/")
+      refute has_element?(view, "#strip-waiting", "GitHub")
+
+      say = &Phoenix.PubSub.broadcast(Dashboard.PubSub, Poller.topic(), {:github_waiting, &1})
+      now = System.system_time(:second)
+
+      counted = fn waiting, uncounted, at ->
+        {:ok, %{waiting: waiting, uncounted: uncounted, requests: 3}, at}
+      end
+
+      for {reading, words} <- [
+            {:asking, "asking GitHub…"},
+            {counted.(5, [], now - 90), ~r/5 on GitHub, 1m \d\ds ago/},
+            {counted.(nil, ["api"], now), "jobs of 1 runner not counted"},
+            {counted.(5, ["api", "web-app"], now), "jobs of 2 runners not counted"},
+            {:unavailable, "GitHub couldn't be asked"},
+            {counted.(5, [], now - 3_600), "GitHub couldn't be asked"}
+          ] do
+        say.(reading)
+        assert has_element?(view, "#strip-waiting .strip-value", "3 waiting here")
+        # What the cell says without GitHub stays.
+        assert has_element?(view, "#strip-waiting", "2 for slots")
+        assert has_element?(view, "#strip-waiting", "1 for the device")
+        assert has_element?(view, "#strip-waiting", "longest")
+        assert has_element?(view, "#strip-waiting .strip-detail", words)
+      end
+
+      refute has_element?(view, "#strip-waiting", "on GitHub")
+    end
+
+    test "a page opened between counts shows the last one", %{conn: conn} do
+      count = fn -> {:ok, %{waiting: 5, uncounted: [], requests: 3}} end
+      start_supervised!({Dashboard.GitHubWaiting.Poller, count: count})
+      assert_receive {:github_waiting, {:ok, %{waiting: 5}, _at}}
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, "#strip-waiting", "5 on GitHub")
+    end
+
     test "updates when the poller publishes a new picture", %{conn: conn, snapshot: snapshot} do
       {:ok, view, _html} = live(conn, ~p"/")
 

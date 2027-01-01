@@ -19,7 +19,8 @@ Hook paths end in `.sh` because the runner requires a script extension.
 Every install reloads the manager. `--enable` enables and starts an inactive unit;
 an already active unit is only enabled, with a reminder to restart when idle.
 Runners read `.env` at startup. No implicit restart interrupts an active job.
-Labels in configuration are informational and never change runner registration.
+Labels in configuration never change runner registration; only the dashboard's
+[GitHub count](dashboard.md#counting-jobs-github-is-holding) goes by them.
 
 `grm-uninstall-runner name` stops/disables the unit, removes it and the four
 managed environment keys, then reloads the manager. It keeps runner files and

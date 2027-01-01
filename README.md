@@ -53,7 +53,8 @@ Use a local filesystem.
 
 2. Download and register each runner by hand into `$GRM_RUNNERS_DIR/<name>`,
    following [GitHub's runner instructions](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners).
-   Set the labels in registration; the labels in `GRM_RUNNERS` are informational.
+   Set the labels in registration; the labels in `GRM_RUNNERS` only
+   serve the dashboard's GitHub count.
    The toolkit never handles registration or removal tokens.
 3. Install the unit and wire both job hooks into the runner's `.env`:
 

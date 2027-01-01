@@ -8,7 +8,7 @@ defmodule Dashboard.Overview do
   seconds), so every derived value can be tested with plain data.
   """
 
-  alias Dashboard.{JobDetails, Status}
+  alias Dashboard.{GitHubWaiting, JobDetails, Status}
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
@@ -105,17 +105,23 @@ defmodule Dashboard.Overview do
       unlisted_workers(status) != [] or status.slots.records != []
   end
 
-  @doc "The host verdict, with problems before waiting work and running work."
-  @spec verdict(Status.t(), non_neg_integer()) :: %{
+  @doc """
+  The host verdict, with problems before waiting work and running work.
+  `on_github` is what GitHub said about the jobs it is holding for this host's
+  runners. Its count stands beside the host's own, never added to it: a job a
+  runner took since GitHub was asked is in both.
+  """
+  @spec verdict(Status.t(), non_neg_integer(), GitHubWaiting.current()) :: %{
           level: :clear | :warning | :waiting | :attention,
           headline: String.t(),
           details: [String.t()]
         }
-  def verdict(%Status{} = status, now) do
+  def verdict(%Status{} = status, now, on_github \\ nil) do
     down = status |> runners() |> Enum.filter(&(&1.activity == :down))
     unlisted = length(unlisted_workers(status))
     queued = length(queue(status.slots))
     parked = length(parked(status.slots))
+    {held_by_github, uncounted} = from_github(on_github)
     running = running_jobs(status)
     pool = utilisation(status.slots)
     lock = lock_condition(status.device_lock)
@@ -159,6 +165,15 @@ defmodule Dashboard.Overview do
             "#{counted(parked, "job")} waiting for the device" <>
               lock_holder_detail(status.device_lock)
         ),
+        if(held_by_github > 0,
+          do:
+            "#{counted(held_by_github, "job")} on GitHub waiting for a runner, " <>
+              "counted #{format_duration(on_github.age)} ago"
+        ),
+        if(uncounted != [], do: uncounted_words(uncounted)),
+        if(on_github == :unavailable,
+          do: "GitHub couldn't be asked, so jobs it is holding are not counted"
+        ),
         if(running > 0,
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
@@ -169,26 +184,49 @@ defmodule Dashboard.Overview do
       ]
       |> Enum.reject(&is_nil/1)
 
+    # Without GitHub's answer, only this host is known to be clear.
+    clear =
+      if on_github in [:asking, :unavailable] or uncounted != [],
+        do: "All clear here",
+        else: "All clear"
+
+    waiting =
+      [
+        if(queued + parked > 0, do: "#{counted(queued + parked, "job")} waiting here"),
+        if(held_by_github > 0, do: "#{counted(held_by_github, "job")} waiting on GitHub")
+      ]
+      |> Enum.reject(&is_nil/1)
+
     {level, headline} =
       cond do
         problems != [] ->
           {:attention, Enum.join(problems, " · ")}
 
-        queued + parked > 0 ->
-          {:waiting, "#{counted(queued + parked, "job")} waiting"}
+        waiting != [] ->
+          {:waiting, waiting_headline(waiting, on_github)}
 
         warnings != [] ->
           {:warning, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
 
         running > 0 ->
-          {:clear, "All clear: #{counted(running, "job")} running"}
+          {:clear, "#{clear}: #{counted(running, "job")} running"}
 
         true ->
-          {:clear, "All clear: nothing running, nothing waiting"}
+          {:clear, "#{clear}: nothing running, nothing waiting"}
       end
 
     %{level: level, headline: headline, details: details}
   end
+
+  # "here" only means something once GitHub's jobs are on the page too.
+  defp waiting_headline([here], nil), do: String.replace_suffix(here, " here", "")
+  defp waiting_headline(parts, _on_github), do: Enum.join(parts, " · ")
+
+  defp from_github(%{waiting: waiting, uncounted: uncounted}), do: {waiting || 0, uncounted}
+  defp from_github(_off_or_unknown), do: {0, []}
+
+  defp uncounted_words(names),
+    do: "GitHub jobs for #{Enum.join(names, ", ")} can't be counted: no labels in GRM_RUNNERS"
 
   # Jobs running, counted once per process: listed runners running a job,
   # workers no runner claims, and slot holders, less anyone queued or parked.
