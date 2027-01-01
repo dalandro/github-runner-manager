@@ -96,6 +96,16 @@ defmodule Dashboard.Overview do
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
 
+    overdue =
+      Enum.count(status.slots.records, &(Dashboard.JobDetails.estimate(&1, now).state == :over))
+
+    warnings =
+      [
+        if(gate.state == :holding, do: "heavy steps held"),
+        if(overdue > 0, do: "#{counted(overdue, "job")} over expected time")
+      ]
+      |> Enum.reject(&is_nil/1)
+
     problems =
       [
         if(down != [],
@@ -127,16 +137,29 @@ defmodule Dashboard.Overview do
         if(running > 0,
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
-        if(gate.state == :holding, do: gate.sentence)
+        if(gate.state == :holding, do: gate.sentence),
+        if(overdue > 0 and (problems != [] or queued + parked > 0),
+          do: "#{counted(overdue, "job")} over expected time"
+        )
       ]
       |> Enum.reject(&is_nil/1)
 
     {level, headline} =
       cond do
-        problems != [] -> {:attention, Enum.join(problems, " · ")}
-        queued + parked > 0 -> {:waiting, "#{counted(queued + parked, "job")} waiting"}
-        running > 0 -> {:clear, "All clear: #{counted(running, "job")} running"}
-        true -> {:clear, "All clear: nothing running, nothing waiting"}
+        problems != [] ->
+          {:attention, Enum.join(problems, " · ")}
+
+        queued + parked > 0 ->
+          {:waiting, "#{counted(queued + parked, "job")} waiting"}
+
+        warnings != [] ->
+          {:waiting, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
+
+        running > 0 ->
+          {:clear, "All clear: #{counted(running, "job")} running"}
+
+        true ->
+          {:clear, "All clear: nothing running, nothing waiting"}
       end
 
     %{level: level, headline: headline, details: details}

@@ -44,6 +44,10 @@ defmodule Dashboard.JobDetails do
           runner: String.t() | nil
         }
 
+  @doc "Expected progress for a job at the time of this reading."
+  def estimate(%SlotRecord{} = record, now),
+    do: Dashboard.Estimate.estimate(record.job.recent_durations, times(record, now).elapsed)
+
   @doc """
   Everything the detail view shows about a slot holder's job. `pull_request`
   is `:none` when the event is one that never belongs to a pull request (a

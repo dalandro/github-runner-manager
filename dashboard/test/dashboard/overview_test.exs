@@ -269,7 +269,7 @@ defmodule Dashboard.OverviewTest do
     end
 
     test "running jobs with nobody waiting are all clear, with the free units" do
-      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 300)
 
       assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
       assert Enum.any?(verdict.details, &(&1 =~ "1 of 6 units free"))
@@ -384,13 +384,19 @@ defmodule Dashboard.OverviewTest do
       }
     end
 
-    test "a load gate holding heavy steps while jobs run is a detail, not a level" do
+    test "a load gate holding heavy steps turns the verdict amber" do
       status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
 
       verdict = Overview.verdict(status, Fixtures.now())
 
-      assert verdict.level == :clear
+      assert verdict.level == :waiting
+      assert verdict.headline =~ "heavy steps held"
       assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+    end
+
+    test "a running job over its estimate turns the verdict amber" do
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+      assert %{level: :waiting, headline: "2 jobs running, 1 job over expected time"} = verdict
     end
 
     defp held_lock(alive) do

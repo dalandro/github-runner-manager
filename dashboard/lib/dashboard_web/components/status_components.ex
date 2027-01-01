@@ -360,7 +360,7 @@ defmodule DashboardWeb.StatusComponents do
             </p>
             <.estimate_bar
               :if={row.record}
-              estimate={estimate(row.record, @now)}
+              estimate={JobDetails.estimate(row.record, @now)}
               id={"runner-#{row.runner.name}-estimate"}
             />
           </div>
@@ -602,7 +602,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:id, "job-#{record.ticket}")
       |> assign(:details, JobDetails.describe(record))
       |> assign(:times, JobDetails.times(record, assigns.now))
-      |> assign(:estimate, estimate(record, assigns.now))
+      |> assign(:estimate, JobDetails.estimate(record, assigns.now))
       |> assign(:activity, Overview.job_activity(record))
       |> assign(:position, Overview.queue_position(assigns.status.slots, record))
       |> assign(:runner, Overview.runner_for(assigns.status, record))
@@ -755,10 +755,6 @@ defmodule DashboardWeb.StatusComponents do
     </div>
     """
   end
-
-  # How long the job has been on the host against its recent runs.
-  defp estimate(%SlotRecord{} = record, now),
-    do: Estimate.estimate(record.job.recent_durations, JobDetails.times(record, now).elapsed)
 
   attr :href, :string, default: nil
   slot :inner_block, required: true

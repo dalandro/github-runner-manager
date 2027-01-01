@@ -181,7 +181,8 @@ follow the system setting; the header button overrides it.
 
 - **Verdict**, first: red *attention* for down runners, no configured runners,
   jobs on unlisted runners, a stale lock or an unclaimed lock, in that order.
-  Otherwise amber *waiting* for jobs queued or parked; otherwise green *all
+  Otherwise amber for jobs queued or parked, heavy steps held while busy, or a job
+  past its expected time. Otherwise green *all
   clear*, with the running count or "nothing running, nothing waiting".
   Details show slot waits, device waits, running jobs and any held heavy steps.
   A failed read replaces the verdict with the stale message.
