@@ -135,6 +135,39 @@ defmodule Dashboard.OverviewTest do
       assert Overview.parked(slots) == []
     end
 
+    test "priority can change the order only between repositories that are queued" do
+      # Queued: org/data-pipeline and org/api.
+      assert Fixtures.status().slots |> Overview.priority_can_matter?()
+
+      one_repository =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.map(records, fn record ->
+              if record["kind"] == "queued", do: %{record | "label" => "org/api"}, else: record
+            end)
+          end)
+        end).slots
+
+      assert [_, _] = Overview.queue(one_repository)
+      refute Overview.priority_can_matter?(one_repository)
+    end
+
+    test "a job returning from the device goes first whatever the priority" do
+      slots =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            records
+            |> Enum.reject(&(&1["label"] == "org/api"))
+            |> Enum.map(&if(&1["kind"] == "parked", do: Map.put(&1, "unparking", true), else: &1))
+          end)
+        end).slots
+
+      assert ["org/tablet-app", "org/data-pipeline"] =
+               slots |> Overview.queue() |> Enum.map(& &1.label)
+
+      refute Overview.priority_can_matter?(slots)
+    end
+
     test "parked jobs are not in the queue" do
       slots = Fixtures.status().slots
 

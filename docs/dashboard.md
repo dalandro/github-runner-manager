@@ -207,7 +207,9 @@ follow the system setting; the header button overrides it.
   the maximum wait. **Queue** lists jobs asking for their units back after
   the device first, then the others, each by ticket, with the job's name and
   pull request or branch, and wait times. Repositories in `slots/first`
-  ([job slots](job-slots.md)) go in earlier than their place shows.
+  ([job slots](job-slots.md)) go in earlier than their place shows; the page
+  cannot see that list, so the card mentions it whenever jobs of more than one
+  repository are queued.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,
   or focus its name and press Enter. It is a drawer at the right on a wide
@@ -230,8 +232,9 @@ follow the system setting; the header button overrides it.
   median rather than the mean, because the runner does not tell the hook
   whether a run passed: one run that failed early or hung moves a median
   little. The relay view shows it too; durations are numbers only.
-- **Device lock**: *Held* by a live wrapper; *Unclaimed* when its wrapper is
-  gone; *Stale* when the watchdog reports a holder. The page never stops jobs.
+- **Device lock**: *Held* by a live wrapper, the lock's proper holder however
+  long it takes; *Unclaimed* when its wrapper is gone; *Stale* when the watchdog
+  reports a leftover process. The page never stops jobs.
 - **Host**: "Heavy steps may start" when the gate is open; "Heavy steps are
   held" when closed while work runs or waits; "Would hold heavy steps" when
   idle. Only actual holding is amber: an idle host has no work to delay.

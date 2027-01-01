@@ -133,7 +133,14 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#runner-legacy-tools", "Down")
 
       assert has_element?(view, "#device-lock", "e2e-android")
-      assert has_element?(view, "#device-lock", "no stale holders")
+
+      assert has_element?(
+               view,
+               "#device-lock .watchdog",
+               "No leftover process is holding the device: the job above is its proper holder."
+             )
+
+      assert has_element?(view, "#device-lock .watchdog", "only reports it and stops nothing")
       assert has_element?(view, "#events li", "org/api")
     end
 
@@ -213,10 +220,35 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#tile-queue", "2 waiting")
       assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
+
+      assert has_element?(
+               view,
+               "#queue-priority",
+               "A repository given priority can enter earlier"
+             )
+
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
       assert has_element?(view, "#parked", "org/tablet-app")
+    end
+
+    test "the queue says nothing of priority while one repository is queued", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.reject(records, &(&1["label"] == "org/api"))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#tile-queue", "1 waiting")
+      refute has_element?(view, "#queue-priority")
     end
 
     test "buttons for one repository's jobs are told apart by job name and ticket", %{
@@ -505,7 +537,19 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#lock-stale", "adb")
     assert has_element?(view, "#lock-stale", "pid 50112")
     assert has_element?(view, "#lock-stale", "report-only")
-    refute has_element?(view, "#device-lock", "no stale holders")
+    refute has_element?(view, "#device-lock", "No leftover process")
+  end
+
+  test "under a properly held lock, kill mode says the watchdog can stop leftovers", %{
+    conn: conn
+  } do
+    status = Fixtures.status(&put_in(&1, ["device_lock", "watchdog", "kill"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#device-lock .watchdog", "its proper holder")
+    assert has_element?(view, "#device-lock .watchdog", "stops it if it is on the allow-list")
+    refute has_element?(view, "#device-lock .watchdog", "stops nothing")
   end
 
   test "a lock held with no live wrapper is flagged before the watchdog calls it stale", %{

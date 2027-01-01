@@ -540,7 +540,11 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · returning jobs first, then by ticket
+          <span id="tile-queue">{length(@queue)} waiting</span>
+          · returning jobs first, then by ticket<span
+            :if={Overview.priority_can_matter?(@slots)}
+            id="queue-priority"
+          >. A repository given priority can enter earlier.</span>
         </p>
       </header>
       <ol class="rows rows-tight queue">
@@ -878,9 +882,10 @@ defmodule DashboardWeb.StatusComponents do
       </div>
 
       <p :if={@condition == :held} class="muted watchdog">
-        Watchdog: no stale holders. It reports holders older than {Overview.format_duration(
-          @lock.watchdog_min_age_seconds
-        )}{if @lock.watchdog_kill, do: " and stops allow-listed ones", else: ", report-only"}.
+        No leftover process is holding the device: the job above is its proper holder. {if @lock.watchdog_kill,
+          do:
+            "If one is left behind, the watchdog reports it, and stops it if it is on the allow-list.",
+          else: "If one is left behind, the watchdog only reports it and stops nothing."}
       </p>
     </section>
     """
