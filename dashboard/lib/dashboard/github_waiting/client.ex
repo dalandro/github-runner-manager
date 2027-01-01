@@ -21,13 +21,14 @@ defmodule Dashboard.GitHubWaiting.Client do
   """
   @spec base_url!(String.t()) :: String.t()
   def base_url!(url) do
+    # Rebuilt from its parts, so `HTTPS://` also gets the checked TLS below.
     case URI.parse(url) do
-      %URI{scheme: "https", host: host, userinfo: nil, query: nil, fragment: nil}
+      %URI{scheme: "https", host: host, userinfo: nil, query: nil, fragment: nil} = uri
       when host not in [nil, ""] ->
-        String.trim_trailing(url, "/")
+        uri |> URI.to_string() |> String.trim_trailing("/")
 
-      %URI{scheme: "http", host: "127.0.0.1", userinfo: nil, query: nil, fragment: nil} ->
-        String.trim_trailing(url, "/")
+      %URI{scheme: "http", host: "127.0.0.1", userinfo: nil, query: nil, fragment: nil} = uri ->
+        uri |> URI.to_string() |> String.trim_trailing("/")
 
       _other ->
         raise ArgumentError,

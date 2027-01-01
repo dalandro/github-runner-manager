@@ -86,6 +86,7 @@ defmodule Dashboard.GitHubWaiting.ClientTest do
   test "the token only travels over https, or to this machine" do
     assert Client.base_url!("https://api.github.com/") == "https://api.github.com"
     assert Client.base_url!("https://git.example.com/api/v3") == "https://git.example.com/api/v3"
+    assert Client.base_url!("HTTPS://git.example.com") == "https://git.example.com"
     assert Client.base_url!("http://127.0.0.1:4398") == "http://127.0.0.1:4398"
 
     for url <- ["http://api.github.com", "https://user@host", "api.github.com", "https://"] do
