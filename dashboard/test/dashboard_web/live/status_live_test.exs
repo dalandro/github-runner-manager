@@ -269,6 +269,21 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, ~s(#parked button[popovertarget="job-40"]))
     end
 
+    test "one job in the bar needs no key to its fills", %{conn: conn, snapshot: snapshot} do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.filter(records, &(&1["ticket"] == 41))
+          end)
+        end)
+
+      publish(%{snapshot | status: status})
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#slots .pool .cell-held-a")
+      refute has_element?(view, ".pool-key")
+    end
+
     test "a job in an unlisted worker's row is not repeated under the slot bar", %{
       conn: conn,
       snapshot: snapshot
