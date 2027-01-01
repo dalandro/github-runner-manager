@@ -51,6 +51,27 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
     end)
   end
 
+  test "logs each reason once, and the next one when it changes" do
+    {:ok, answers} =
+      Agent.start_link(fn ->
+        [{:error, :no_token}, {:error, :no_token}, {:error, {:http, 401, "/runs"}}]
+      end)
+
+    log =
+      capture_log(fn ->
+        server = start(fn -> Agent.get_and_update(answers, &{hd(&1), tl(&1)}) end)
+        assert_receive {:github_waiting, :unavailable}
+
+        for _again <- 1..2 do
+          send(server, :count)
+          assert_receive {:github_waiting, :unavailable}
+        end
+      end)
+
+    assert [_before, _after] = String.split(log, "not a one-line token")
+    assert log =~ "it refused the token"
+  end
+
   test "switched off, there is no reading" do
     assert Poller.reading(:no_such_poller) == nil
   end

@@ -73,6 +73,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
       deadline: Keyword.get(options, :deadline, 150_000),
       reading: :asking,
       failures: 0,
+      # What the last count failed on, in words; `nil` after a good one.
+      problem: nil,
       task: nil
     }
 
@@ -125,14 +127,22 @@ defmodule Dashboard.GitHubWaiting.Poller do
         {:ok, count} ->
           {{:ok, count, now}, 0}
 
-        {:error, reason} ->
-          if state.failures == 0, do: Logger.warning("GitHub not asked: #{describe(reason)}")
+        {:error, _reason} ->
           {:unavailable, state.failures + 1}
       end
 
+    # Each reason once: a second failure can have another cause than the first.
+    problem =
+      case result do
+        {:error, reason} -> describe(reason)
+        {:ok, _count} -> nil
+      end
+
+    if problem && problem != state.problem, do: Logger.warning("GitHub not asked: " <> problem)
+
     Phoenix.PubSub.broadcast(Dashboard.PubSub, Poller.topic(), {:github_waiting, reading})
     Process.send_after(self(), :count, delay(state, result, failures, now))
-    %{state | reading: reading, failures: failures, task: nil}
+    %{state | reading: reading, failures: failures, problem: problem, task: nil}
   end
 
   @doc "Milliseconds until the next count, after `result` as the `failures`th failure in a row."
