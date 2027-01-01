@@ -539,7 +539,11 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · returning jobs first, then by ticket
+          <span id="tile-queue">{length(@queue)} waiting</span>
+          · returning jobs first, then by ticket<span
+            :if={Overview.priority_can_matter?(@slots)}
+            id="queue-priority"
+          >. A repository given priority can enter earlier.</span>
         </p>
       </header>
       <ol class="rows rows-tight queue">

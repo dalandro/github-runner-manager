@@ -213,10 +213,35 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#tile-queue", "2 waiting")
       assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
+
+      assert has_element?(
+               view,
+               "#queue-priority",
+               "A repository given priority can enter earlier"
+             )
+
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
       assert has_element?(view, "#parked", "org/tablet-app")
+    end
+
+    test "the queue says nothing of priority while one repository is queued", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.reject(records, &(&1["label"] == "org/api"))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#tile-queue", "1 waiting")
+      refute has_element?(view, "#queue-priority")
     end
 
     test "buttons for one repository's jobs are told apart by job name and ticket", %{

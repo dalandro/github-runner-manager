@@ -216,6 +216,17 @@ defmodule Dashboard.Overview do
     |> Enum.sort_by(&{&1.kind == :queued, &1.ticket})
   end
 
+  @doc """
+  Whether a priority list (`slots/first`) could change the order of `queue/1`:
+  only when jobs of more than one repository are queued. Jobs asking for their
+  parked units back go first whatever the list says.
+  """
+  @spec priority_can_matter?(Slots.t()) :: boolean()
+  def priority_can_matter?(%Slots{records: records}) do
+    queued = for %{kind: :queued, label: label} <- records, uniq: true, do: label
+    length(queued) > 1
+  end
+
   @doc "Jobs that returned their units and are waiting for the device, not for units."
   @spec parked(Slots.t()) :: [SlotRecord.t()]
   def parked(%Slots{records: records}) do

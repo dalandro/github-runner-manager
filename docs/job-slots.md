@@ -23,9 +23,11 @@ waiters can wait for each other.
 Waiting jobs read the file on every pass, so a change applies at once and they
 all agree on who is next. Nothing running is interrupted, and unpark requests
 still come first. The other jobs wait longer meanwhile, up to
-`GRM_SLOTS_MAX_WAIT`. The status views and the dashboard do not know this list:
-they keep showing ticket order, so a listed repository's job can enter before
-one shown above it.
+`GRM_SLOTS_MAX_WAIT`. The status views and the dashboard do not know this list.
+`grm-status` lists jobs by ticket; the dashboard's queue shows jobs asking for
+their units back first, then the others by ticket. So a listed repository's job
+can enter before one shown above it, and the dashboard says that this can
+happen while jobs of more than one repository are queued.
 
 Holding weights count against capacity. Oversized requests can enter alone.
 Default capacity is 6 units; `GRM_SLOTS_MAX_WAIT` defaults to 2700 seconds.

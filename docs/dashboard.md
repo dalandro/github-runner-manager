@@ -204,7 +204,9 @@ follow the system setting; the header button overrides it.
   the maximum wait. **Queue** lists jobs asking for their units back after
   the device first, then the others, each by ticket, with the job's name and
   pull request or branch, and wait times. Repositories in `slots/first`
-  ([job slots](job-slots.md)) go in earlier than their place shows.
+  ([job slots](job-slots.md)) go in earlier than their place shows; the page
+  cannot see that list, so the card mentions it whenever jobs of more than one
+  repository are queued.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,
   or focus its name and press Enter. It is a drawer at the right on a wide
