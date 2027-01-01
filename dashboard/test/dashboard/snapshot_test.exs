@@ -54,6 +54,16 @@ defmodule Dashboard.SnapshotTest do
     refute Snapshot.state_changed?(old, new)
   end
 
+  test "disk space moving updates the reading without moving the last state change" do
+    status = Fixtures.status()
+    old = Snapshot.succeed(%Snapshot{}, status, 1_000)
+    sampled = Fixtures.status(&put_in(&1, ["host", "disk_available_mb"], 1024))
+    new = Snapshot.succeed(old, sampled, 1_002)
+
+    assert Snapshot.changed?(old, new)
+    refute Snapshot.state_changed?(old, new)
+  end
+
   test "a stale holder growing older is not a change of state" do
     status = Fixtures.stale_lock_status()
     old = Snapshot.succeed(%Snapshot{}, status, 1_000)

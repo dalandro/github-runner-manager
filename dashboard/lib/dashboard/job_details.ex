@@ -12,6 +12,7 @@ defmodule Dashboard.JobDetails do
   Nothing here reads a clock or the network; `now` is an argument.
   """
 
+  alias Dashboard.Estimate
   alias Dashboard.Status.{Job, SlotRecord}
 
   @default_server "https://github.com"
@@ -43,6 +44,16 @@ defmodule Dashboard.JobDetails do
           actor: String.t() | nil,
           runner: String.t() | nil
         }
+
+  @doc "Expected progress for a job at the time of this reading."
+  @spec estimate(SlotRecord.t(), non_neg_integer()) :: Estimate.t()
+  def estimate(%SlotRecord{} = record, now),
+    do: Estimate.estimate(record.job.recent_durations, times(record, now).elapsed)
+
+  @doc "Whether the job has already taken longer than each of its recent runs."
+  @spec slowest?(SlotRecord.t(), non_neg_integer()) :: boolean()
+  def slowest?(%SlotRecord{} = record, now),
+    do: Estimate.slowest?(record.job.recent_durations, times(record, now).elapsed)
 
   @doc """
   Everything the detail view shows about a slot holder's job. `pull_request`
@@ -90,6 +101,18 @@ defmodule Dashboard.JobDetails do
     }
 
     if summary.job || summary.subject, do: summary
+  end
+
+  @doc """
+  What tells a job from another job of the same repository: its name when known,
+  and its ticket, which no other job has.
+  """
+  @spec job_and_ticket(SlotRecord.t()) :: String.t()
+  def job_and_ticket(%SlotRecord{} = record) do
+    case summary(record) do
+      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
+      _unknown -> "ticket #{record.ticket}"
+    end
   end
 
   defp subject(job, nil), do: branch(job)

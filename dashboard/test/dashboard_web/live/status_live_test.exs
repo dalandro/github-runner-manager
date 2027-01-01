@@ -27,10 +27,14 @@ defmodule DashboardWeb.StatusLiveTest do
   end
 
   describe "a reading taken now" do
-    # The demo replayed to the clock: each job is on the host for its recorded
-    # time plus less than ten minutes, so every estimate keeps its state.
+    # The demo moved to the clock, each job on the host for its recorded time.
+    # `replay/2` adds the clock's place in the demo's ten-minute cycle; taking it
+    # off first keeps the estimates from depending on when the test runs.
     setup do
-      status = Dashboard.Source.Demo.replay(Fixtures.status(), System.system_time(:second))
+      now = System.system_time(:second)
+      recorded = Fixtures.status()
+      recorded = %{recorded | generated_at: recorded.generated_at - rem(now, 600)}
+      status = Dashboard.Source.Demo.replay(recorded, now)
       %{snapshot: start_poller(stub({:ok, status}))}
     end
 
@@ -117,6 +121,8 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#strip-waiting", "3 waiting")
       refute has_element?(view, ".tile")
 
+      assert has_element?(view, "#disk-available", "721 GiB")
+      assert has_element?(view, "#disk-available", "Free on the runners' disk")
       assert has_element?(view, "#gate", "Heavy steps may start")
       refute has_element?(view, "#gate.gate-warn")
       refute has_element?(view, "#quiet")
@@ -133,7 +139,14 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#runner-legacy-tools", "Down")
 
       assert has_element?(view, "#device-lock", "e2e-android")
-      assert has_element?(view, "#device-lock", "no stale holders")
+
+      assert has_element?(
+               view,
+               "#device-lock .watchdog",
+               "No leftover process is holding the device: the job above is its proper holder."
+             )
+
+      assert has_element?(view, "#device-lock .watchdog", "only reports it and stops nothing")
       assert has_element?(view, "#events li", "org/api")
     end
 
@@ -175,6 +188,24 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#unlisted-workers + #idle-runners:last-child")
     end
 
+    test "an unlisted worker's row says when its job waits for the device", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] in ["tablet-app", "web-app"]))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-52291 .state-parked", "Waiting for device")
+      assert has_element?(view, "#worker-52877 .state-running", "Running")
+    end
+
     test "a runner not named after its repository keeps the repository", %{
       conn: conn,
       snapshot: snapshot
@@ -213,10 +244,102 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#tile-queue", "2 waiting")
       assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
+
+      assert has_element?(
+               view,
+               "#queue-priority",
+               "A repository given priority can enter earlier"
+             )
+
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
-      assert has_element?(view, "#parked", "org/tablet-app")
+      assert has_element?(view, "#runner-tablet-app", "Waiting for device")
+    end
+
+    test "the slot bar includes every holder, but the list only includes jobs missing from runner rows",
+         %{conn: conn, snapshot: snapshot} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#slots .pool[aria-label^='5 of 6 units in use']")
+      assert has_element?(view, "#slots .pool + .pool-key", "Solid and striped")
+      refute has_element?(view, "#slots .row")
+      refute has_element?(view, "#slots", "No job holds units")
+
+      status =
+        Fixtures.status(fn document ->
+          document
+          |> Map.update!("runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] in ["web-app", "tablet-app"]))
+          end)
+          # web-app's and tablet-app's jobs run outside any runner.
+          |> Map.update!("workers", fn workers ->
+            Enum.reject(workers, &(&1["pid"] in [52_877, 52_291]))
+          end)
+        end)
+
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#slots .pool .cell-held-a:nth-child(3)")
+      assert has_element?(view, "#slots .pool .cell-held-b:nth-child(5)")
+      assert has_element?(view, "#slots .pool .cell-free:nth-child(6)")
+      refute has_element?(view, ~s(#slots button[popovertarget="job-38"]))
+      assert has_element?(view, ~s(#slots button[popovertarget="job-41"]))
+      assert has_element?(view, "#slots .swatch.cell-held-b")
+      assert has_element?(view, ~s(#parked button[popovertarget="job-40"]))
+    end
+
+    test "one job in the bar needs no key to its fills", %{conn: conn, snapshot: snapshot} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, ".pool-key")
+
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.filter(records, &(&1["ticket"] == 41))
+          end)
+        end)
+
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#slots .pool .cell-held-a")
+      refute has_element?(view, ".pool-key")
+    end
+
+    test "a job in an unlisted worker's row is not repeated under the slot bar", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] == "web-app"))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-52877")
+      refute has_element?(view, "#slots .row")
+    end
+
+    test "the queue says nothing of priority while one repository is queued", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.reject(records, &(&1["label"] == "org/api"))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#tile-queue", "1 waiting")
+      refute has_element?(view, "#queue-priority")
     end
 
     test "buttons for one repository's jobs are told apart by job name and ticket", %{
@@ -252,8 +375,8 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, ~s{#queue li:nth-child(1) button[popovertarget="job-42"]})
       assert has_element?(view, ~s{#queue li:nth-child(2) button[popovertarget="job-43"]})
       assert has_element?(view, ~s(#runner-web-app button[popovertarget="job-41"]))
-      assert has_element?(view, ~s(#slots button[popovertarget="job-38"]))
-      assert has_element?(view, ~s(#parked button[popovertarget="job-40"]))
+      assert has_element?(view, ~s(#runner-mobile-app button[popovertarget="job-38"]))
+      assert has_element?(view, ~s(#runner-tablet-app button[popovertarget="job-40"]))
       refute has_element?(view, "#idle-runners button")
 
       for ticket <- [38, 40, 41, 42, 43] do
@@ -261,18 +384,28 @@ defmodule DashboardWeb.StatusLiveTest do
       end
     end
 
-    test "a pull request job's view links its run, pull request and commit", %{conn: conn} do
+    test "Cancel on GitHub opens the run only when its URL is known", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#job-38 a[href="https://github.example.com/org/mobile-app/actions/runs/8123456789"][target="_blank"][rel="noopener noreferrer"]),
+               "Cancel on GitHub"
+             )
+
+      refute has_element?(view, "#job-43", "Cancel on GitHub")
+
+      # The run number is text: a second link would go to the same address.
+      assert has_element?(view, "#job-38 dd", "8123456789")
+      refute has_element?(view, "#job-38 a", "8123456789")
+    end
+
+    test "a pull request job's view links its repository, pull request and commit", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#job-38 h2", "org/mobile-app")
       assert has_element?(view, "#job-38", "Android")
       assert has_element?(view, "#job-38", "e2e-android")
-
-      assert has_element?(
-               view,
-               ~s(#job-38 a[href="https://github.example.com/org/mobile-app/actions/runs/8123456789"][rel="noopener noreferrer"]),
-               "8123456789"
-             )
 
       assert has_element?(
                view,
@@ -445,6 +578,26 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#meter-load", "1.5× the limit")
   end
 
+  test "a disk the operator chose is named as that, without its path", %{conn: conn} do
+    status = Fixtures.status(&put_in(&1, ["host", "disk_configured"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#disk-available", "Free on the GRM_DISK_PATH disk")
+  end
+
+  test "an older host reading shows disk space as unavailable", %{conn: conn} do
+    status =
+      Fixtures.status(fn document ->
+        update_in(document, ["host"], &Map.drop(&1, ["disk_available_mb", "disk_configured"]))
+      end)
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#disk-available", "Unavailable")
+  end
+
   test "the gate is a warning when it holds heavy steps while jobs run", %{conn: conn} do
     start_poller(stub({:ok, Fixtures.status(&put_in(&1, ["host", "load_1m"], 7.2))}))
     {:ok, view, _html} = live(conn, ~p"/")
@@ -457,6 +610,27 @@ defmodule DashboardWeb.StatusLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     assert has_element?(view, "#host", "These are the host's defaults")
+  end
+
+  test "running jobs with heavy steps held is a warning, not a wait", %{conn: conn} do
+    status =
+      Fixtures.status(fn document ->
+        document
+        |> Map.update!("runners", fn runners ->
+          Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+        end)
+        |> update_in(["slots", "records"], fn records ->
+          Enum.filter(records, &(&1["kind"] == "holding"))
+        end)
+        |> put_in(["host", "load_1m"], 7.2)
+      end)
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#verdict.verdict-warning", "jobs running, heavy steps held")
+    # The warning triangle, not the clock.
+    assert has_element?(view, ~s(#verdict svg path[d="M8 2.2l6.3 11.1H1.7z"]))
   end
 
   test "jobs waiting with nothing broken is a waiting verdict", %{conn: conn} do
@@ -509,11 +683,14 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(
              view,
              "#unlisted-workers",
-             "2 jobs running that no runner in GRM_RUNNERS matches"
+             "2 jobs that no runner in GRM_RUNNERS matches"
            )
 
     assert has_element?(view, "#unlisted-workers", "/srv/runners/other")
     assert has_element?(view, "#worker-60002", "pid 60002")
+    # No slot record: a worker outside the slot gate runs without waiting.
+    assert has_element?(view, "#worker-60001 .state-running", "Running")
+    assert has_element?(view, "#worker-60002 .state-running", "Running")
     # With no runners listed the tools may be on defaults; say how to point them at a config.
     assert has_element?(view, "#runners", "GRM_CONFIG")
   end
@@ -526,7 +703,19 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#lock-stale", "adb")
     assert has_element?(view, "#lock-stale", "pid 50112")
     assert has_element?(view, "#lock-stale", "report-only")
-    refute has_element?(view, "#device-lock", "no stale holders")
+    refute has_element?(view, "#device-lock", "No leftover process")
+  end
+
+  test "under a properly held lock, kill mode says the watchdog can stop leftovers", %{
+    conn: conn
+  } do
+    status = Fixtures.status(&put_in(&1, ["device_lock", "watchdog", "kill"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#device-lock .watchdog", "its proper holder")
+    assert has_element?(view, "#device-lock .watchdog", "stops it if it is on the allow-list")
+    refute has_element?(view, "#device-lock .watchdog", "stops nothing")
   end
 
   test "a lock held with no live wrapper is flagged before the watchdog calls it stale", %{

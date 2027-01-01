@@ -155,6 +155,67 @@ fake_proc() {
   [ "$(json 'document["host"]["load_1m"], document["host"]["memory_available_mb"]')" = "(None, None)" ]
 }
 
+@test "status reads free disk on the runner filesystem or the configured path" {
+  unset GRM_DISK_PATH   # the caller's own would win over the config below
+  export GRM_SYSTEMCTL=true GRM_CONFIG="$BATS_TEST_TMPDIR/config.env"
+  printf 'GRM_DISK_PATH="$GRM_STATE_DIR/build volume"\n' > "$GRM_CONFIG"
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
+#!/usr/bin/env bash
+case "${!#}" in
+  "$GRM_RUNNERS_DIR") available=2048;;
+  "$GRM_STATE_DIR/build volume") available=3072;;
+  *) exit 1;;
+esac
+printf ' Avail\n %s\n' "$available"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run "$GRM_ROOT/bin/grm-status" --json --public
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"], document["host"]["disk_configured"]')" = '(3072, True)' ]
+  [[ $output != *'build volume'* ]]
+  run "$GRM_ROOT/bin/grm-status"
+  [[ $output == *'free on the GRM_DISK_PATH disk: 3072 MiB'* && $output != *'build volume'* ]]
+
+  run env GRM_CONFIG=/dev/null "$GRM_ROOT/bin/grm-status" --json
+  [ "$(json 'document["host"]["disk_available_mb"], document["host"]["disk_configured"]')" = '(2048, False)' ]
+  run env GRM_DISK_PATH=/missing "$GRM_ROOT/bin/grm-status" --json
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
+@test "a df that cannot be killed does not hang the status" {
+  export GRM_SYSTEMCTL=true
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  # Like a df stuck in the kernel: out of the time limit's reach, pipe still open.
+  cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
+#!/usr/bin/env bash
+setsid sleep 60 &
+echo $! > "$BATS_TEST_TMPDIR/stuck"
+wait
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run timeout 30 "$GRM_ROOT/bin/grm-status" --json
+  kill "$(cat "$BATS_TEST_TMPDIR/stuck")" || true
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
+@test "a df that fails gives no disk reading, whatever it printed" {
+  export GRM_SYSTEMCTL=true
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  printf '#!/usr/bin/env bash\nprintf " Avail\\n 2048\\n"\nexit 1\n' > "$BATS_TEST_TMPDIR/stubs/df"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+
+  run "$GRM_ROOT/bin/grm-status" --json
+  [ "$status" -eq 0 ]
+  [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
+}
+
 @test "json status carries recent events, escaped, newest last and capped at fifty" {
   export GRM_SYSTEMCTL=true
   mkdir -p "$GRM_STATE_DIR"

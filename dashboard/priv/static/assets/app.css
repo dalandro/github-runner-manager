@@ -336,6 +336,7 @@ code {
   background: var(--verdict-clear-fill);
 }
 
+.verdict-warning,
 .verdict-waiting {
   color: var(--warn);
   background: var(--verdict-waiting-fill);
@@ -949,6 +950,10 @@ code {
   .strip-label,
   .strip-detail {
     font-size: 0.85rem;
+  }
+
+  .meters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

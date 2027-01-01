@@ -96,6 +96,36 @@ defmodule Dashboard.OverviewTest do
     end
   end
 
+  describe "without_runner_row/2" do
+    test "keeps the older ticket of a runner whose row shows a newer one" do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            parked = Enum.find(records, &(&1["ticket"] == 40))
+            records ++ [%{parked | "ticket" => 44, "kind" => "queued"}]
+          end)
+        end)
+
+      assert %{record: %{ticket: 44}} =
+               status |> Overview.runners() |> Enum.find(&(&1.runner.name == "tablet-app"))
+
+      assert [%{ticket: 40}] =
+               status.slots |> Overview.parked() |> Overview.without_runner_row(status)
+    end
+
+    test "drops a job that an unlisted worker's row shows" do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] == "tablet-app"))
+          end)
+        end)
+
+      assert [%{record: %{ticket: 40}}] = Overview.unlisted_rows(status)
+      assert status.slots |> Overview.parked() |> Overview.without_runner_row(status) == []
+    end
+  end
+
   describe "utilisation/1" do
     test "reports used, free and percent" do
       assert Overview.utilisation(%Slots{capacity: 6, used: 5, max_wait_seconds: 1, records: []}) ==
@@ -133,6 +163,39 @@ defmodule Dashboard.OverviewTest do
                slots |> Overview.queue() |> Enum.map(& &1.label)
 
       assert Overview.parked(slots) == []
+    end
+
+    test "priority can change the order only between repositories that are queued" do
+      # Queued: org/data-pipeline and org/api.
+      assert Fixtures.status().slots |> Overview.priority_can_matter?()
+
+      one_repository =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.map(records, fn record ->
+              if record["kind"] == "queued", do: %{record | "label" => "org/api"}, else: record
+            end)
+          end)
+        end).slots
+
+      assert [_, _] = Overview.queue(one_repository)
+      refute Overview.priority_can_matter?(one_repository)
+    end
+
+    test "a job returning from the device goes first whatever the priority" do
+      slots =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            records
+            |> Enum.reject(&(&1["label"] == "org/api"))
+            |> Enum.map(&if(&1["kind"] == "parked", do: Map.put(&1, "unparking", true), else: &1))
+          end)
+        end).slots
+
+      assert ["org/tablet-app", "org/data-pipeline"] =
+               slots |> Overview.queue() |> Enum.map(& &1.label)
+
+      refute Overview.priority_can_matter?(slots)
     end
 
     test "parked jobs are not in the queue" do
@@ -312,7 +375,7 @@ defmodule Dashboard.OverviewTest do
     end
 
     test "running jobs with nobody waiting are all clear, with the free units" do
-      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 300)
 
       assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
       assert Enum.any?(verdict.details, &(&1 =~ "1 of 6 units free"))
@@ -427,13 +490,68 @@ defmodule Dashboard.OverviewTest do
       }
     end
 
-    test "a load gate holding heavy steps while jobs run is a detail, not a level" do
+    test "a load gate holding heavy steps turns the verdict amber" do
       status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+
+      # Five minutes earlier no job is slow, so only the gate can turn it.
+      verdict = Overview.verdict(status, Fixtures.now() - 300)
+
+      assert %{level: :warning, headline: "2 jobs running, heavy steps held"} = verdict
+      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+    end
+
+    test "a job slower than each of its recent runs turns the verdict amber and is named" do
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+
+      assert %{level: :warning, headline: "2 jobs running, 1 job slower than any recent run"} =
+               verdict
+
+      assert "Slower than any recent run: org/web-app" in verdict.details
+    end
+
+    test "a slow job says which one it is when its repository has another job" do
+      # Both running jobs are org/web-app's now; only one of them is slow.
+      status =
+        running_status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.map(records, &Map.put(&1, "label", "org/web-app"))
+          end)
+        end)
 
       verdict = Overview.verdict(status, Fixtures.now())
 
-      assert verdict.level == :clear
-      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+      assert verdict.headline == "2 jobs running, 1 job slower than any recent run"
+      assert "Slower than any recent run: org/web-app (build, ticket 41)" in verdict.details
+    end
+
+    test "a job past its expected time but not its slowest run stays green" do
+      # org/web-app is 170 s in: its median is 162 s, its slowest run 171 s.
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 24)
+      assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
+    end
+
+    test "held heavy steps and a slow job share the headline" do
+      status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+
+      assert Overview.verdict(status, Fixtures.now()).headline ==
+               "2 jobs running, heavy steps held, 1 job slower than any recent run"
+    end
+
+    test "a problem or a queue keeps the headline; the slow job is in the details" do
+      attention = Overview.verdict(Fixtures.status(), Fixtures.now())
+      assert %{level: :attention, headline: "1 runner down: legacy-tools"} = attention
+      assert "Slower than any recent run: org/web-app" in attention.details
+
+      queue =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+          end)
+        end)
+        |> Overview.verdict(Fixtures.now())
+
+      assert %{level: :waiting, headline: "3 jobs waiting"} = queue
+      assert "Slower than any recent run: org/web-app" in queue.details
     end
 
     defp held_lock(alive) do
@@ -503,6 +621,15 @@ defmodule Dashboard.OverviewTest do
 
       assert %{sentence: "Would hold heavy steps: load reading unavailable"} =
                Overview.gate_summary(host(load_1m: nil), false)
+    end
+  end
+
+  describe "format_disk/1" do
+    test "drops the decimal once it stops mattering" do
+      assert Overview.format_disk(738_304) == "721 GiB"
+      assert Overview.format_disk(10 * 1024) == "10 GiB"
+      assert Overview.format_disk(4_710) == "4.6 GiB"
+      assert Overview.format_disk(nil) == "Unavailable"
     end
   end
 

@@ -102,7 +102,7 @@ defmodule DashboardWeb.StatusLive do
             <.runners_card status={@snapshot.status} now={@now} />
             <.slots_card
               :if={!Overview.quiet?(@snapshot.status, :slots)}
-              slots={@snapshot.status.slots}
+              status={@snapshot.status}
               now={@now}
             />
           </div>

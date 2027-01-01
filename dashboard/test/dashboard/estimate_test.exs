@@ -61,6 +61,24 @@ defmodule Dashboard.EstimateTest do
     end
   end
 
+  describe "slowest?/2" do
+    test "is true only past the slowest of the runs the estimate uses" do
+      refute Estimate.slowest?([300, 900, 320], 400)
+      refute Estimate.slowest?([300, 900, 320], 900)
+      assert Estimate.slowest?([300, 900, 320], 901)
+    end
+
+    test "looks at the same newest ten runs as the estimate" do
+      assert Estimate.slowest?([5_000 | List.duplicate(100, 10)], 101)
+    end
+
+    test "says nothing below three runs or without a known time" do
+      refute Estimate.slowest?([], 100)
+      refute Estimate.slowest?([10, 10], 100)
+      refute Estimate.slowest?([10, 10, 10], nil)
+    end
+  end
+
   describe "words/1" do
     test "says how long is left in whole minutes, rounded up" do
       assert Estimate.words(Estimate.estimate([1_200, 1_200, 1_200], 0)) == "about 20 min left"

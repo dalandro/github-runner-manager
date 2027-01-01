@@ -5,8 +5,8 @@ which runners are up, busy or idle; how full the slot pool is and who holds how
 many units; who is waiting and for how long (jobs back from the device first,
 then by ticket; a repository [let in first](job-slots.md) can still enter
 earlier); who has the device lock, for how long, and whether the watchdog
-considers it stale; load and memory against the gate thresholds; and the most
-recent events.
+considers it stale; load and memory against the gate thresholds; free disk
+space; and the most recent events.
 
 ![Dashboard with demo data](images/dashboard-desktop-light.png)
 
@@ -202,9 +202,9 @@ time. Pages keep a one-second clock, so waits and hold times count up between
 readings without a message from the gates. One reading serves every open page.
 
 The header's "updated · last change" separates the last successful host read
-from the last change to runners, slots, queue, lock or events. Load and memory
-are sampled without moving the change time; failure or recovery to the same
-picture does not move it either.
+from the last change to runners, slots, queue, lock or events. Load,
+memory and disk space are sampled without moving the change time; failure or
+recovery to the same picture does not move it either.
 
 **When reading fails** the last good reading stays on screen; the verdict turns
 to "Stale data", with its age and the read error. Retries back off
@@ -220,7 +220,8 @@ test checks that it has exactly the shape real `--json` output has.
 ### Polling, not file watching
 
 Watching the state directory looks cheaper but would miss most of what the page
-shows. Load and memory come from `/proc`. Whether a holder is still alive is
+shows. Load and memory come from `/proc`, disk space
+from `df`. Whether a holder is still alive is
 process state: a crashed job changes no file until the next gate command reaps
 it. Runner state is systemd's. Wait times change with the clock. A watcher would
 therefore need a timer as well, plus a dependency and its platform quirks, to
@@ -257,9 +258,13 @@ follow the system setting; the header button overrides it.
 
 - **Verdict**, first: red *attention* for down runners, no configured runners,
   jobs on unlisted runners, a stale lock or an unclaimed lock, in that order.
-  Otherwise amber *waiting* for jobs queued, parked or held by GitHub, here and
-  on GitHub named apart; otherwise green *all clear*, with the running count or "nothing running, nothing waiting".
-  Details show slot waits, device waits, running jobs and any held heavy steps.
+  Otherwise amber for jobs queued, parked or held by GitHub (here and on GitHub
+  named apart), heavy steps held while busy, or a job that has taken longer than
+  each of its recent runs (the last ten, the ones its estimate uses; passing the
+  estimate itself marks only the job's own row). Otherwise green *all clear*,
+  with the running count or "nothing running, nothing waiting". Details show
+  slot waits, device waits, running jobs, any held heavy steps and which jobs
+  are slow.
   A failed read replaces the verdict with the stale message.
 - **Capacity strip**: runners busy and idle/down; slot units used/free; total
   waiting, split between slots and device, with the longest slot wait, and
@@ -276,10 +281,15 @@ follow the system setting; the header button overrides it.
   match runners through their worker process id.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
-  the maximum wait. **Queue** lists jobs asking for their units back after
+  the maximum wait. A line under the bar says what its fills mean when two or
+  more jobs share it. Below that, only jobs that no row in the runners card
+  shows, such as a wrapper run by hand, or the older of a process's two tickets.
+  **Queue** lists jobs asking for their units back after
   the device first, then the others, each by ticket, with the job's name and
   pull request or branch, and wait times. Repositories in `slots/first`
-  ([job slots](job-slots.md)) go in earlier than their place shows.
+  ([job slots](job-slots.md)) go in earlier than their place shows; the page
+  cannot see that list, so the card mentions it whenever jobs of more than one
+  repository are queued.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,
   or focus its name and press Enter. It is a drawer at the right on a wide
@@ -288,8 +298,10 @@ follow the system setting; the header button overrides it.
   pull request with its title when the run belongs to one, the branch, the
   short commit, event, actor, runner, units, what the job waits on and its place
   in the queue, when it reached the host, when it last got its units, how long it
-  has been on the host and what it is expected to take. Run, pull request and commit link to the job's GitHub
-  server (`GITHUB_SERVER_URL`). All of it comes from the
+  has been on the host and what it is expected to take. Pull request and
+  commit link to the job's GitHub server (`GITHUB_SERVER_URL`). When the run's
+  address is known, **Cancel on GitHub** under its number opens it in a new tab.
+  A viewer with permission can cancel the run there. All of it comes from the
   [job record](job-slots.md#job-records) the start hook writes, through
   `grm-status --json`; the page fetches nothing. A job admitted before the
   hooks recorded jobs, or a field the record lacks, reads "unknown".
@@ -302,13 +314,16 @@ follow the system setting; the header button overrides it.
   median rather than the mean, because the runner does not tell the hook
   whether a run passed: one run that failed early or hung moves a median
   little. The relay view shows it too; durations are numbers only.
-- **Device lock**: *Held* by a live wrapper; *Unclaimed* when its wrapper is
-  gone; *Stale* when the watchdog reports a holder. The page never stops jobs.
+- **Device lock**: *Held* by a live wrapper, the lock's proper holder however
+  long it takes; *Unclaimed* when its wrapper is gone; *Stale* when the watchdog
+  reports a leftover process. The page never stops jobs.
 - **Host**: "Heavy steps may start" when the gate is open; "Heavy steps are
   held" when closed while work runs or waits; "Would hold heavy steps" when
   idle. Only actual holding is amber: an idle host has no work to delay.
   Reasons name load/memory limits or missing readings. The meters label their
   threshold at mid-scale; load at or above its limit also shows the multiple.
+  *Free on the runners' disk* becomes *Free on the GRM_DISK_PATH disk* when that
+  setting names another; no gate checks it, so it has no threshold and never turns amber.
 - **Quiet**: empty queue, unused slots, free/absent device lock and empty events
   become muted rows below the cards, in that order. No empty cards or pool.
 - **Freshness**: "updated" is the last successful read of the host; "last

@@ -30,8 +30,24 @@ get_lock_state() {
   fi
 }
 
+# GNU df prints a heading and the space available to this user in MiB. The time
+# limit is for a network disk that has stopped answering. It covers the reader
+# too: a df stuck in the kernel cannot be killed and keeps the pipe open.
+get_disk_available_mb() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  LC_ALL=C timeout -k 1 2 bash -c '
+    set -o pipefail
+    df --block-size=1048576 --output=avail -- "$1" 2>/dev/null | {
+      read -r _ && read -r available && [[ $available =~ ^[0-9]+$ ]] && printf "%s\n" "$available"
+    }' _ "$GRM_DISK_PATH"
+}
+
+# Whether the disk is one the operator named, not the one the runners are on.
+# The views say which without showing its path.
+is_disk_configured() { [[ $GRM_DISK_PATH != "$GRM_RUNNERS_DIR" ]]; }
+
 render_text() {
-  local recorded metrics current available
+  local recorded metrics current available disk_available disk="runners' disk"
   printf 'Runner units\n'
   systemctl_user list-units --all "$GRM_UNIT_PREFIX*" || warning 'grm-status: user service manager unavailable'
   printf '\nBusy workers\n'
@@ -43,12 +59,18 @@ render_text() {
     IFS= read -r recorded < "$lock.holder" || true
     printf 'recorded holder: %s\n' "$recorded"
   fi
-  printf '\nLoad and memory\n'
+  printf '\nLoad, memory and disk\n'
   if metrics=$(get_load_and_memory); then
     read -r current available <<< "$metrics"
     printf 'load (1 min): %s; available: %s MB\n' "$current" "$available"
   else
     printf 'unavailable\n'
+  fi
+  if is_disk_configured; then disk='GRM_DISK_PATH disk'; fi
+  if disk_available=$(get_disk_available_mb); then
+    printf 'free on the %s: %s MiB\n' "$disk" "$disk_available"
+  else
+    printf 'free on the %s: unavailable\n' "$disk"
   fi
 }
 
@@ -303,7 +325,7 @@ render_events() {
 }
 
 render_json() {
-  local metrics load=null available=null slots workers runners worker_rows device_lock events
+  local metrics load=null available=null disk_available disk_configured=false slots workers runners worker_rows device_lock events
   local schema=1 generated_at cpus max_load=$GRM_MAX_LOAD min_memory=$GRM_MIN_MEM_MB
   slots=$(render_slots) || exit
   # One scan for both lists, so a job starting or ending between two scans
@@ -315,6 +337,8 @@ render_json() {
   device_lock=$(render_device_lock) || exit
   events=$(render_events) || exit
   if metrics=$(get_load_and_memory); then read -r load available <<< "$metrics"; fi
+  disk_available=$(get_disk_available_mb) || disk_available=
+  if is_disk_configured; then disk_configured=true; fi
   generated_at=$(date +%s) cpus=$(getconf _NPROCESSORS_ONLN)
   public_field schema schema
   public_field generated_at generated_at
@@ -323,10 +347,12 @@ render_json() {
   public_field max_load host.max_load
   public_field available host.memory_available_mb
   public_field min_memory host.min_memory_mb
+  public_field disk_available host.disk_available_mb
+  public_field disk_configured host.disk_configured
   printf '{\n  "schema": %s,\n  "generated_at": %s,\n' "$schema" "$generated_at"
-  printf '  "host": {"cpus": %s, "load_1m": %s, "max_load": %s, "memory_available_mb": %s, "min_memory_mb": %s},\n' \
+  printf '  "host": {"cpus": %s, "load_1m": %s, "max_load": %s, "memory_available_mb": %s, "min_memory_mb": %s, "disk_available_mb": %s, "disk_configured": %s},\n' \
     "$(json_number "$cpus")" "$load" "$(json_number "$max_load")" \
-    "$available" "$(json_number "$min_memory")"
+    "$available" "$(json_number "$min_memory")" "$(json_integer "$disk_available")" "$disk_configured"
   printf '  "runners": [%s\n  ],\n' "$runners"
   printf '  "workers": [%s\n  ],\n' "$worker_rows"
   printf '  "slots": %s,\n' "$slots"

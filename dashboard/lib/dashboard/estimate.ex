@@ -59,6 +59,18 @@ defmodule Dashboard.Estimate do
     end
   end
 
+  @doc """
+  Whether a run `elapsed` seconds in has taken longer than every run its
+  estimate uses. About half of all runs pass the median; this one stands out.
+  """
+  @spec slowest?([non_neg_integer()], non_neg_integer() | nil) :: boolean()
+  def slowest?(_durations, nil), do: false
+
+  def slowest?(durations, elapsed) do
+    samples = Enum.take(durations, -@window)
+    length(samples) >= @minimum and elapsed > Enum.max(samples)
+  end
+
   @doc "What the estimate means for the person watching, in a few words."
   @spec words(t()) :: String.t()
   def words(%{state: :no_estimate, samples: 0}), do: "no estimate yet"

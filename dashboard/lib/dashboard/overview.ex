@@ -8,7 +8,7 @@ defmodule Dashboard.Overview do
   seconds), so every derived value can be tested with plain data.
   """
 
-  alias Dashboard.{GitHubWaiting, Status}
+  alias Dashboard.{GitHubWaiting, JobDetails, Status}
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
@@ -30,14 +30,18 @@ defmodule Dashboard.Overview do
     * `:running` - a job is running (holding units, or outside the slot gate)
   """
   @spec runners(Status.t()) :: [runner_row()]
-  def runners(%Status{runners: runners, slots: %Slots{records: records}}) do
-    by_holder = Map.new(records, &{&1.holder_pid, &1})
+  def runners(%Status{runners: runners, slots: slots}) do
+    by_holder = records_by_holder(slots)
 
     Enum.map(runners, fn runner ->
       record = runner.worker_pid && Map.get(by_holder, runner.worker_pid)
       %{runner: runner, activity: activity(runner, record), record: record}
     end)
   end
+
+  # One record per process. A process can hold two tickets (it parked, then
+  # acquired again): its row shows the newer one.
+  defp records_by_holder(%Slots{} = slots), do: slots |> jobs() |> Map.new(&{&1.holder_pid, &1})
 
   defp activity(%Runner{unit_state: state}, _record) when state != "active", do: :down
   defp activity(%Runner{worker_pid: nil}, _record), do: :idle
@@ -73,6 +77,27 @@ defmodule Dashboard.Overview do
     Enum.reject(workers, &MapSet.member?(listed, &1.pid))
   end
 
+  @doc """
+  The unlisted workers with their slot records and what they are doing, as the
+  page lists them. One without a record is outside the slot gate: it runs.
+  """
+  @spec unlisted_rows(Status.t()) :: [
+          %{
+            worker: Worker.t(),
+            record: SlotRecord.t() | nil,
+            activity: :running | :queued | :parked
+          }
+        ]
+  def unlisted_rows(%Status{slots: slots} = status) do
+    by_holder = records_by_holder(slots)
+
+    for worker <- unlisted_workers(status) do
+      record = Map.get(by_holder, worker.pid)
+      activity = if record, do: job_activity(record), else: :running
+      %{worker: worker, record: record, activity: activity}
+    end
+  end
+
   @doc "Whether any runner, unlisted worker or slot record represents work."
   @spec busy?(Status.t()) :: boolean()
   def busy?(%Status{} = status) do
@@ -87,7 +112,7 @@ defmodule Dashboard.Overview do
   runner took since GitHub was asked is in both.
   """
   @spec verdict(Status.t(), non_neg_integer(), GitHubWaiting.current()) :: %{
-          level: :clear | :waiting | :attention,
+          level: :clear | :warning | :waiting | :attention,
           headline: String.t(),
           details: [String.t()]
         }
@@ -101,6 +126,16 @@ defmodule Dashboard.Overview do
     pool = utilisation(status.slots)
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
+
+    jobs = jobs(status.slots)
+    slow = Enum.filter(jobs, &JobDetails.slowest?(&1, now))
+
+    warnings =
+      [
+        if(gate.state == :holding, do: "heavy steps held"),
+        if(slow != [], do: "#{counted(length(slow), "job")} slower than any recent run")
+      ]
+      |> Enum.reject(&is_nil/1)
 
     problems =
       [
@@ -142,7 +177,10 @@ defmodule Dashboard.Overview do
         if(running > 0,
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
-        if(gate.state == :holding, do: gate.sentence)
+        if(gate.state == :holding, do: gate.sentence),
+        if(slow != [],
+          do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", &name_among(&1, jobs))
+        )
       ]
       |> Enum.reject(&is_nil/1)
 
@@ -161,10 +199,20 @@ defmodule Dashboard.Overview do
 
     {level, headline} =
       cond do
-        problems != [] -> {:attention, Enum.join(problems, " · ")}
-        waiting != [] -> {:waiting, waiting_headline(waiting, on_github)}
-        running > 0 -> {:clear, "#{clear}: #{counted(running, "job")} running"}
-        true -> {:clear, "#{clear}: nothing running, nothing waiting"}
+        problems != [] ->
+          {:attention, Enum.join(problems, " · ")}
+
+        waiting != [] ->
+          {:waiting, waiting_headline(waiting, on_github)}
+
+        warnings != [] ->
+          {:warning, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
+
+        running > 0 ->
+          {:clear, "#{clear}: #{counted(running, "job")} running"}
+
+        true ->
+          {:clear, "#{clear}: nothing running, nothing waiting"}
       end
 
     %{level: level, headline: headline, details: details}
@@ -195,6 +243,13 @@ defmodule Dashboard.Overview do
 
   defp counted(1, word), do: "1 #{word}"
   defp counted(count, word), do: "#{count} #{word}s"
+
+  # The repository, and which of its jobs when it has more than one.
+  defp name_among(job, jobs) do
+    if Enum.count(jobs, &(&1.label == job.label)) > 1,
+      do: "#{job.label} (#{JobDetails.job_and_ticket(job)})",
+      else: job.label
+  end
 
   defp lock_holder_detail(%DeviceLock{state: :held, holder: %{alive: true} = holder}),
     do: ", held by #{holder.repository}"
@@ -254,6 +309,17 @@ defmodule Dashboard.Overview do
     |> Enum.sort_by(&{&1.kind == :queued, &1.ticket})
   end
 
+  @doc """
+  Whether a priority list (`slots/first`) could change the order of `queue/1`:
+  only when jobs of more than one repository are queued. Jobs asking for their
+  parked units back go first whatever the list says.
+  """
+  @spec priority_can_matter?(Slots.t()) :: boolean()
+  def priority_can_matter?(%Slots{records: records}) do
+    queued = for %{kind: :queued, label: label} <- records, uniq: true, do: label
+    length(queued) > 1
+  end
+
   @doc "Jobs that returned their units and are waiting for the device, not for units."
   @spec parked(Slots.t()) :: [SlotRecord.t()]
   def parked(%Slots{records: records}) do
@@ -291,6 +357,20 @@ defmodule Dashboard.Overview do
   @spec runner_for(Status.t(), SlotRecord.t()) :: Runner.t() | nil
   def runner_for(%Status{runners: runners}, %SlotRecord{holder_pid: pid}),
     do: Enum.find(runners, &(&1.worker_pid == pid))
+
+  @doc """
+  The records among `records` that no row in the runners card shows. Compared by
+  ticket, not by process: a process with two tickets has a row for one of them.
+  """
+  @spec without_runner_row([SlotRecord.t()], Status.t()) :: [SlotRecord.t()]
+  def without_runner_row(records, %Status{} = status) do
+    shown =
+      for %{record: %SlotRecord{ticket: ticket}} <- runners(status) ++ unlisted_rows(status),
+          into: MapSet.new(),
+          do: ticket
+
+    Enum.reject(records, &MapSet.member?(shown, &1.ticket))
+  end
 
   @doc "Seconds since an epoch time, never negative; `nil` when the time is unknown."
   @spec elapsed(non_neg_integer() | nil, non_neg_integer()) :: non_neg_integer() | nil
@@ -456,4 +536,10 @@ defmodule Dashboard.Overview do
   @spec format_memory(non_neg_integer() | nil) :: String.t()
   def format_memory(nil), do: "—"
   def format_memory(megabytes), do: :erlang.float_to_binary(megabytes / 1024, decimals: 1)
+
+  @doc "Free disk space for a person: whole GiB, with one decimal below ten."
+  @spec format_disk(non_neg_integer() | nil) :: String.t()
+  def format_disk(nil), do: "Unavailable"
+  def format_disk(megabytes) when megabytes < 10 * 1024, do: "#{format_memory(megabytes)} GiB"
+  def format_disk(megabytes), do: "#{div(megabytes, 1024)} GiB"
 end

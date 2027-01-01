@@ -16,7 +16,8 @@
 declare -grA PUBLIC_FIELDS=(
   [schema]=keep [generated_at]=keep
   [host.cpus]=keep [host.load_1m]=keep [host.max_load]=keep
-  [host.memory_available_mb]=keep [host.min_memory_mb]=keep
+  [host.memory_available_mb]=keep [host.min_memory_mb]=keep [host.disk_available_mb]=keep
+  [host.disk_configured]=keep
   [runners.name]=alias [runners.repository]=alias [runners.units]=keep
   [runners.labels]=never [runners.unit]=alias [runners.unit_state]=keep
   [runners.worker_pid]=keep

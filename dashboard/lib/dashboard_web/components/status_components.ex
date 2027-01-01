@@ -121,6 +121,7 @@ defmodule DashboardWeb.StatusComponents do
     do: "Reading failed: #{Source.describe_error(error)}. Still retrying, less often."
 
   defp verdict_icon(:clear), do: :ok
+  defp verdict_icon(:warning), do: :attention
   defp verdict_icon(:waiting), do: :waiting
   defp verdict_icon(:attention), do: :problem
 
@@ -342,8 +343,7 @@ defmodule DashboardWeb.StatusComponents do
       assigns
       |> assign(:listed, groups.listed)
       |> assign(:idle, groups.idle)
-      |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
-      |> assign(:by_holder, Map.new(assigns.status.slots.records, &{&1.holder_pid, &1}))
+      |> assign(:unlisted, Overview.unlisted_rows(assigns.status))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
     ~H"""
@@ -385,7 +385,7 @@ defmodule DashboardWeb.StatusComponents do
             </p>
             <.estimate_bar
               :if={row.record}
-              estimate={estimate(row.record, @now)}
+              estimate={JobDetails.estimate(row.record, @now)}
               id={"runner-#{row.runner.name}-estimate"}
             />
           </div>
@@ -393,13 +393,16 @@ defmodule DashboardWeb.StatusComponents do
       </ul>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
-          {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
+          {length(@unlisted)} {plural(length(@unlisted), "job")} that no runner in
           <code>GRM_RUNNERS</code>
           matches.
         </p>
         <ul class="rows">
-          <li :for={worker <- @unlisted} class="row" id={"worker-#{worker.pid}"}>
-            <% record = @by_holder[worker.pid] %>
+          <li
+            :for={%{worker: worker, record: record, activity: activity} <- @unlisted}
+            class="row"
+            id={"worker-#{worker.pid}"}
+          >
             <div class="row-main">
               <p class="row-title">
                 <.job_link :if={record} record={record}>
@@ -410,6 +413,9 @@ defmodule DashboardWeb.StatusComponents do
               <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
+              <p class={["state", "state-#{activity}"]}>
+                <.icon name={activity_icon(activity)} /> {activity_word(activity)}
+              </p>
               <p class="muted">pid {worker.pid}</p>
             </div>
           </li>
@@ -462,15 +468,20 @@ defmodule DashboardWeb.StatusComponents do
 
   ## Job slots
 
-  attr :slots, Slots, required: true
+  attr :status, Status, required: true
   attr :now, :integer, required: true
 
-  def slots_card(assigns) do
+  # The bar counts every holder; the lists leave out jobs the runners card shows.
+  def slots_card(%{status: %Status{slots: slots} = status} = assigns) do
+    holders = slots |> Overview.holders() |> Enum.with_index()
+    unshown = holders |> Enum.map(&elem(&1, 0)) |> Overview.without_runner_row(status)
+
     assigns =
       assigns
-      |> assign(:pool, Overview.utilisation(assigns.slots))
-      |> assign(:holders, Overview.holders(assigns.slots))
-      |> assign(:parked, Overview.parked(assigns.slots))
+      |> assign(:pool, Overview.utilisation(slots))
+      |> assign(:holders, holders)
+      |> assign(:listed, Enum.filter(holders, fn {record, _index} -> record in unshown end))
+      |> assign(:parked, slots |> Overview.parked() |> Overview.without_runner_row(status))
 
     ~H"""
     <section class="card" id="slots" aria-labelledby="slots-title">
@@ -488,6 +499,10 @@ defmodule DashboardWeb.StatusComponents do
         <span :for={cell <- pool_cells(@holders, @pool)} class={["cell", "cell-#{cell}"]}></span>
       </div>
 
+      <p :if={length(@holders) > 1} class="muted pool-key">
+        Solid and striped tell neighbouring jobs apart. Dashed is free.
+      </p>
+
       <p :if={@pool.overcommitted} class="notice notice-warn">
         <.icon name={:attention} />
         <span>
@@ -497,8 +512,9 @@ defmodule DashboardWeb.StatusComponents do
       </p>
 
       <p :if={@holders == []} class="empty">No job holds units.</p>
-      <ul :if={@holders != []} class="rows rows-tight">
-        <li :for={{record, index} <- Enum.with_index(@holders)} class="row">
+      <h3 :if={@listed != []}>Not in a runner's row</h3>
+      <ul :if={@listed != []} class="rows rows-tight">
+        <li :for={{record, index} <- @listed} class="row">
           <div class="row-main">
             <p class="row-title">
               <span class={["swatch", "cell-#{holder_style(index)}"]}></span>
@@ -535,9 +551,7 @@ defmodule DashboardWeb.StatusComponents do
   # capacity are drawn as overcommitted.
   defp pool_cells(holders, pool) do
     held =
-      holders
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {record, index} ->
+      Enum.flat_map(holders, fn {record, index} ->
         List.duplicate(holder_style(index), record.units)
       end)
 
@@ -563,7 +577,11 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · returning jobs first, then by ticket
+          <span id="tile-queue">{length(@queue)} waiting</span>
+          · returning jobs first, then by ticket<span
+            :if={Overview.priority_can_matter?(@slots)}
+            id="queue-priority"
+          >. A repository given priority can enter earlier.</span>
         </p>
       </header>
       <ol class="rows rows-tight queue">
@@ -614,16 +632,9 @@ defmodule DashboardWeb.StatusComponents do
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, {job_and_ticket(@record)}, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {JobDetails.job_and_ticket(@record)}, job details</span>
     </button>
     """
-  end
-
-  defp job_and_ticket(record) do
-    case JobDetails.summary(record) do
-      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
-      _unknown -> "ticket #{record.ticket}"
-    end
   end
 
   attr :record, SlotRecord, required: true
@@ -643,7 +654,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:id, "job-#{record.ticket}")
       |> assign(:details, JobDetails.describe(record))
       |> assign(:times, JobDetails.times(record, assigns.now))
-      |> assign(:estimate, estimate(record, assigns.now))
+      |> assign(:estimate, JobDetails.estimate(record, assigns.now))
       |> assign(:activity, Overview.job_activity(record))
       |> assign(:position, Overview.queue_position(assigns.status.slots, record))
       |> assign(:runner, Overview.runner_for(assigns.status, record))
@@ -692,10 +703,14 @@ defmodule DashboardWeb.StatusComponents do
         <div>
           <dt>Run</dt>
           <dd>
-            <.maybe_link href={@details.run_url}>{known(@details.run_id)}</.maybe_link>
+            {known(@details.run_id)}
             <span :if={@details.run_attempt && @details.run_attempt > 1} class="muted">
               · attempt {@details.run_attempt}
             </span>
+            <%!-- The run's one link: GitHub's page for it, with its cancel button. --%>
+            <div :if={@details.run_url}>
+              <.maybe_link href={@details.run_url}>Cancel on GitHub</.maybe_link>
+            </div>
           </dd>
         </div>
         <div>
@@ -796,10 +811,6 @@ defmodule DashboardWeb.StatusComponents do
     </div>
     """
   end
-
-  # How long the job has been on the host against its recent runs.
-  defp estimate(%SlotRecord{} = record, now),
-    do: Estimate.estimate(record.job.recent_durations, JobDetails.times(record, now).elapsed)
 
   attr :href, :string, default: nil
   slot :inner_block, required: true
@@ -912,9 +923,10 @@ defmodule DashboardWeb.StatusComponents do
       </div>
 
       <p :if={@condition == :held} class="muted watchdog">
-        Watchdog: no stale holders. It reports holders older than {Overview.format_duration(
-          @lock.watchdog_min_age_seconds
-        )}{if @lock.watchdog_kill, do: " and stops allow-listed ones", else: ", report-only"}.
+        No leftover process is holding the device: the job above is its proper holder. {if @lock.watchdog_kill,
+          do:
+            "If one is left behind, the watchdog reports it, and stops it if it is on the allow-list.",
+          else: "If one is left behind, the watchdog only reports it and stops nothing."}
       </p>
     </section>
     """
@@ -975,6 +987,12 @@ defmodule DashboardWeb.StatusComponents do
           verdict={memory_verdict(@readings.memory)}
           problem={@gate.tone == :warn and @readings.memory != :ok}
         />
+        <div id="disk-available">
+          <p class="meter-label">
+            Free on the {if @host.disk_configured, do: "GRM_DISK_PATH", else: "runners'"} disk
+          </p>
+          <p class="meter-value">{Overview.format_disk(@host.disk_available_mb)}</p>
+        </div>
       </div>
       <p class="muted">
         <code>wait-for-load</code>
