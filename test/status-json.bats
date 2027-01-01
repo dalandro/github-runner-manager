@@ -156,6 +156,7 @@ fake_proc() {
 }
 
 @test "status reads free disk on the runner filesystem or the configured path" {
+  unset GRM_DISK_PATH   # the caller's own would win over the config below
   export GRM_SYSTEMCTL=true GRM_CONFIG="$BATS_TEST_TMPDIR/config.env"
   printf 'GRM_DISK_PATH="$GRM_STATE_DIR/build volume"\n' > "$GRM_CONFIG"
   mkdir -p "$BATS_TEST_TMPDIR/stubs"
