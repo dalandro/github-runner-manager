@@ -156,6 +156,26 @@ defmodule DashboardWeb.StatusLiveTest do
              )
     end
 
+    test "an unlisted worker shows its job before the idle runners", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(
+            document["runners"],
+            &Enum.reject(&1, fn runner -> runner["name"] == "mobile-app" end)
+          )
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-51120", "e2e-android")
+      assert has_element?(view, "#worker-51120", "#57 Keep drafts while offline")
+      assert has_element?(view, "#unlisted-workers + #idle-runners:last-child")
+    end
+
     test "a runner not named after its repository keeps the repository", %{
       conn: conn,
       snapshot: snapshot
@@ -185,9 +205,11 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#runner-mobile-app", "org/mobile-app")
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
+      refute has_element?(view, "#queue li:nth-child(1)", "test")
+      refute has_element?(view, "#queue li:nth-child(1)", "#212")
     end
 
-    test "lists the queue in admission order with what each job needs", %{conn: conn} do
+    test "lists the queue in ticket order with what each job needs", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#tile-queue", "2 waiting")
@@ -195,6 +217,27 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
       assert has_element?(view, "#parked", "org/tablet-app")
+    end
+
+    test "buttons for one repository's jobs are told apart by job name, else by ticket", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          put_in(document, ["slots", "records", Access.at(3), "label"], "org/api")
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#queue li:nth-child(1) button", "org/api, test, job details")
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(2) button",
+               "org/api, ticket 43, job details"
+             )
     end
 
     test "every queued and running job opens its own detail view, without an event", %{
