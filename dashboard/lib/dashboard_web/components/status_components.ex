@@ -585,12 +585,20 @@ defmodule DashboardWeb.StatusComponents do
   # Opens the job's detail view with the browser's own popover: no event
   # reaches the server and no script of ours runs. The row is the target: the
   # button's ::after covers it, so a tap anywhere on the row opens the view.
+  # Its accessible name includes the job's: one repository can have several.
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {job_or_ticket(@record)}, job details</span>
     </button>
     """
+  end
+
+  defp job_or_ticket(record) do
+    case JobDetails.summary(record) do
+      %{job: job} when is_binary(job) -> job
+      _unknown -> "ticket #{record.ticket}"
+    end
   end
 
   attr :record, SlotRecord, required: true

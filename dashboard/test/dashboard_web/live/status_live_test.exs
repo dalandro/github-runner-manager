@@ -216,6 +216,27 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#parked", "org/tablet-app")
     end
 
+    test "buttons for one repository's jobs are told apart by job name, else by ticket", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          put_in(document, ["slots", "records", Access.at(3), "label"], "org/api")
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#queue li:nth-child(1) button", "org/api, test, job details")
+
+      assert has_element?(
+               view,
+               "#queue li:nth-child(2) button",
+               "org/api, ticket 43, job details"
+             )
+    end
+
     test "every queued and running job opens its own detail view, without an event", %{
       conn: conn
     } do
