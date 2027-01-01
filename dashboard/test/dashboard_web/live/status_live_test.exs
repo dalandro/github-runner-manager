@@ -27,10 +27,14 @@ defmodule DashboardWeb.StatusLiveTest do
   end
 
   describe "a reading taken now" do
-    # The demo replayed to the clock: each job is on the host for its recorded
-    # time plus less than ten minutes, so every estimate keeps its state.
+    # The demo moved to the clock, each job on the host for its recorded time.
+    # `replay/2` adds the clock's place in the demo's ten-minute cycle; taking it
+    # off first keeps the estimates from depending on when the test runs.
     setup do
-      status = Dashboard.Source.Demo.replay(Fixtures.status(), System.system_time(:second))
+      now = System.system_time(:second)
+      recorded = Fixtures.status()
+      recorded = %{recorded | generated_at: recorded.generated_at - rem(now, 600)}
+      status = Dashboard.Source.Demo.replay(recorded, now)
       %{snapshot: start_poller(stub({:ok, status}))}
     end
 
