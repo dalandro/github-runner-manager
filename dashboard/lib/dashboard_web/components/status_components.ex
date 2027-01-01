@@ -553,7 +553,7 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · in ticket order
+          <span id="tile-queue">{length(@queue)} waiting</span> · returning jobs first, then by ticket
         </p>
       </header>
       <ol class="rows rows-tight queue">
@@ -599,18 +599,19 @@ defmodule DashboardWeb.StatusComponents do
   # Opens the job's detail view with the browser's own popover: no event
   # reaches the server and no script of ours runs. The row is the target: the
   # button's ::after covers it, so a tap anywhere on the row opens the view.
-  # Its accessible name includes the job's: one repository can have several.
+  # Its accessible name ends in the job and its ticket: one repository can have
+  # several jobs, and two pull requests can run the same one.
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, {job_or_ticket(@record)}, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {job_and_ticket(@record)}, job details</span>
     </button>
     """
   end
 
-  defp job_or_ticket(record) do
+  defp job_and_ticket(record) do
     case JobDetails.summary(record) do
-      %{job: job} when is_binary(job) -> job
+      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
       _unknown -> "ticket #{record.ticket}"
     end
   end

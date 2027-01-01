@@ -2,9 +2,11 @@
 
 A local, read-only web page that answers at a glance what the gates are doing:
 which runners are up, busy or idle; how full the slot pool is and who holds how
-many units; who is waiting, in ticket order, and for how long; who has the
-device lock, for how long, and whether the watchdog considers it stale; load and
-memory against the gate thresholds; and the most recent events.
+many units; who is waiting and for how long (jobs back from the device first,
+then by ticket; a repository [let in first](job-slots.md) can still enter
+earlier); who has the device lock, for how long, and whether the watchdog
+considers it stale; load and memory against the gate thresholds; and the most
+recent events.
 
 ![Dashboard with demo data](images/dashboard-desktop-light.png)
 
