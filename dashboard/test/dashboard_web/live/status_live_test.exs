@@ -155,6 +155,26 @@ defmodule DashboardWeb.StatusLiveTest do
              )
     end
 
+    test "an unlisted worker shows its job before the idle runners", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          update_in(
+            document["runners"],
+            &Enum.reject(&1, fn runner -> runner["name"] == "mobile-app" end)
+          )
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-51120", "e2e-android")
+      assert has_element?(view, "#worker-51120", "#57 Keep drafts while offline")
+      assert has_element?(view, "#unlisted-workers + #idle-runners:last-child")
+    end
+
     test "a runner not named after its repository keeps the repository", %{
       conn: conn,
       snapshot: snapshot

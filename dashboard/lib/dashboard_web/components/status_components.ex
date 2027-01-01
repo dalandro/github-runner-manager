@@ -319,6 +319,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:listed, groups.listed)
       |> assign(:idle, groups.idle)
       |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
+      |> assign(:by_holder, Map.new(assigns.status.slots.records, &{&1.holder_pid, &1}))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
     ~H"""
@@ -366,10 +367,6 @@ defmodule DashboardWeb.StatusComponents do
           </div>
         </li>
       </ul>
-      <p :if={@idle != []} id="idle-runners" class="idle-runners">
-        <.icon name={:idle} />
-        <span>{length(@idle)} idle: {Enum.map_join(@idle, ", ", & &1.runner.name)}</span>
-      </p>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
           {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
@@ -378,8 +375,15 @@ defmodule DashboardWeb.StatusComponents do
         </p>
         <ul class="rows">
           <li :for={worker <- @unlisted} class="row" id={"worker-#{worker.pid}"}>
+            <% record = @by_holder[worker.pid] %>
             <div class="row-main">
-              <p class="row-title">{worker.directory}</p>
+              <p class="row-title">
+                <.job_link :if={record} record={record}>
+                  {worker.directory}
+                </.job_link>
+                <span :if={!record}>{worker.directory}</span>
+              </p>
+              <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
               <p class="muted">pid {worker.pid}</p>
@@ -387,6 +391,10 @@ defmodule DashboardWeb.StatusComponents do
           </li>
         </ul>
       </div>
+      <p :if={@idle != []} id="idle-runners" class="idle-runners">
+        <.icon name={:idle} />
+        <span>{length(@idle)} idle: {Enum.map_join(@idle, ", ", & &1.runner.name)}</span>
+      </p>
     </section>
     """
   end
