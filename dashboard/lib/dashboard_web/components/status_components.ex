@@ -120,6 +120,7 @@ defmodule DashboardWeb.StatusComponents do
     do: "Reading failed: #{Source.describe_error(error)}. Still retrying, less often."
 
   defp verdict_icon(:clear), do: :ok
+  defp verdict_icon(:warning), do: :attention
   defp verdict_icon(:waiting), do: :waiting
   defp verdict_icon(:attention), do: :problem
 

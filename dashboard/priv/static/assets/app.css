@@ -336,6 +336,7 @@ code {
   background: var(--verdict-clear-fill);
 }
 
+.verdict-warning,
 .verdict-waiting {
   color: var(--warn);
   background: var(--verdict-waiting-fill);

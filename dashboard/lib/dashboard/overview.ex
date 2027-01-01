@@ -82,7 +82,7 @@ defmodule Dashboard.Overview do
 
   @doc "The host verdict, with problems before waiting work and running work."
   @spec verdict(Status.t(), non_neg_integer()) :: %{
-          level: :clear | :waiting | :attention,
+          level: :clear | :warning | :waiting | :attention,
           headline: String.t(),
           details: [String.t()]
         }
@@ -152,7 +152,7 @@ defmodule Dashboard.Overview do
           {:waiting, "#{counted(queued + parked, "job")} waiting"}
 
         warnings != [] ->
-          {:waiting, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
+          {:warning, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
 
         running > 0 ->
           {:clear, "All clear: #{counted(running, "job")} running"}

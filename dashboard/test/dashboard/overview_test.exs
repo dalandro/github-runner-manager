@@ -390,14 +390,14 @@ defmodule Dashboard.OverviewTest do
       # Five minutes earlier no job is slow, so only the gate can turn it.
       verdict = Overview.verdict(status, Fixtures.now() - 300)
 
-      assert %{level: :waiting, headline: "2 jobs running, heavy steps held"} = verdict
+      assert %{level: :warning, headline: "2 jobs running, heavy steps held"} = verdict
       assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
     end
 
     test "a job slower than each of its recent runs turns the verdict amber and is named" do
       verdict = Overview.verdict(running_status(& &1), Fixtures.now())
 
-      assert %{level: :waiting, headline: "2 jobs running, 1 job slower than any recent run"} =
+      assert %{level: :warning, headline: "2 jobs running, 1 job slower than any recent run"} =
                verdict
 
       assert "Slower than any recent run: org/web-app" in verdict.details
