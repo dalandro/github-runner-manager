@@ -3,7 +3,8 @@ defmodule DashboardWeb.StatusLive do
   The status board leads with a verdict and capacity strip, then active cards
   and a compact quiet group. It holds three assigns that change: the latest
   `Dashboard.Snapshot`, updated by snapshot and read-time PubSub messages,
-  the latest `Dashboard.GitHubWaiting` reading (`nil` when switched off), and `now`, a one-second clock so waits and hold times count up between readings.
+  the latest `Dashboard.GitHubWaiting` reading (`nil` when switched off), and
+  `now`, a one-second clock so waits and hold times count up between readings.
 
   Everything shown is derived from those in `Dashboard.Overview` and
   `Dashboard.JobDetails`; the page keeps no state of its own and handles no
