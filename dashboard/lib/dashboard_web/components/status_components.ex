@@ -539,7 +539,7 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · admitted in this order
+          <span id="tile-queue">{length(@queue)} waiting</span> · in ticket order
         </p>
       </header>
       <ol class="rows rows-tight queue">
