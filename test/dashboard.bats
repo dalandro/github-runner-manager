@@ -60,6 +60,9 @@ SCRIPT
   [[ $output == *$'github=[/invented/token] [https://api.github.com] [one garden/fern 1 self-hosted\ntwo garden/moss 2 self-hosted,gpu]'* ]]
   GRM_CONFIG="$BATS_TEST_TMPDIR/config.env" run "$GRM_ROOT/bin/grm-dashboard" --demo
   [[ $output == *'github=[] [] []'* ]]
+  GRM_RELAY_PUSH_TOKENS=invented-push-token-of-32-characters GRM_CONFIG="$BATS_TEST_TMPDIR/config.env" \
+    run "$GRM_ROOT/bin/grm-dashboard" --relay
+  [[ $output == *'source=relay'* && $output == *'github=[] [] []'* ]]
 }
 
 @test "dashboard says when it runs on defaults for want of a config file" {

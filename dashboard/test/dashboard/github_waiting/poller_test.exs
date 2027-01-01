@@ -72,6 +72,33 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
     assert log =~ "it refused the token"
   end
 
+  test "a refusal is logged without the token" do
+    token = "invented_token_for_tests_only"
+    file = Path.join(System.tmp_dir!(), "grm-token-#{System.unique_integer([:positive])}")
+    File.write!(file, token <> "\n")
+    File.chmod!(file, 0o600)
+    on_exit(fn -> File.rm!(file) end)
+
+    refuse = fn conn, _options -> Plug.Conn.send_resp(conn, 404, "{}") end
+    options = [plug: refuse, ip: :loopback, port: 0, startup_log: false]
+    {:ok, {_address, port}} = ThousandIsland.listener_info(start_supervised!({Bandit, options}))
+
+    settings = [
+      api_url: "http://127.0.0.1:#{port}",
+      token_file: file,
+      runners: ["first garden/fern 1 self-hosted"]
+    ]
+
+    log =
+      capture_log(fn ->
+        start(Poller.options(settings)[:count])
+        assert_receive {:github_waiting, :unavailable}
+      end)
+
+    assert log =~ "HTTP 404 for /repos/garden/fern/actions/runs"
+    refute log =~ token
+  end
+
   test "switched off, there is no reading" do
     assert Poller.reading(:no_such_poller) == nil
   end

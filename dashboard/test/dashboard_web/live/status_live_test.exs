@@ -349,6 +349,15 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, "#strip-waiting", "on GitHub")
     end
 
+    test "a page opened between counts shows the last one", %{conn: conn} do
+      count = fn -> {:ok, %{waiting: 5, uncounted: [], requests: 3}} end
+      start_supervised!({Dashboard.GitHubWaiting.Poller, count: count})
+      assert_receive {:github_waiting, {:ok, %{waiting: 5}, _at}}
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, "#strip-waiting", "5 on GitHub")
+    end
+
     test "updates when the poller publishes a new picture", %{conn: conn, snapshot: snapshot} do
       {:ok, view, _html} = live(conn, ~p"/")
 
