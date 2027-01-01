@@ -20,7 +20,7 @@ that leaves this machine, such as a [relay push](relay-push.md); see
 {
   "schema": 1,
   "generated_at": 1767268800,
-  "host": {"cpus": 6, "load_1m": 4.31, "max_load": 6, "memory_available_mb": 5270, "min_memory_mb": 3072, "disk_available_mb": 738304},
+  "host": {"cpus": 6, "load_1m": 4.31, "max_load": 6, "memory_available_mb": 5270, "min_memory_mb": 3072, "disk_available_mb": 738304, "disk_configured": false},
   "runners": [
     {"name": "web-app", "repository": "org/web-app", "units": 2, "labels": "self-hosted,linux",
      "unit": "grm-runner-web-app.service", "unit_state": "active", "worker_pid": 52877}
@@ -61,6 +61,7 @@ that leaves this machine, such as a [relay push](relay-push.md); see
 | Numbers | Integers are whole and from 0 to 2^53 - 1; `load_1m` and `max_load` are 0 or from 0.01 to 1,000,000. The dashboard rejects a document outside these bounds rather than render it. |
 | `host.load_1m`, `host.memory_available_mb` | Current readings; `null` when unavailable. `max_load` and `min_memory_mb` are the host's default `wait-for-load` thresholds (`GRM_MAX_LOAD`, `GRM_MIN_MEM_MB`): the gate passes when load is below the first and memory at or above the second. A step that passes `--max-load` or `--min-mem-mb` waits on its own values, which the document does not show. |
 | `host.disk_available_mb` | Free space, in MiB, for this account on the disk that holds `GRM_DISK_PATH` (default `GRM_RUNNERS_DIR`); `null` when it cannot be read within two seconds. No gate checks it. Older producers omit it; readers treat it as unknown. |
+| `host.disk_configured` | Whether `GRM_DISK_PATH` names another place than `GRM_RUNNERS_DIR`, so a view can say which disk it shows. The path itself is in no output. Older producers omit it; readers treat it as `false`. |
 | `runners[]` | One entry per `GRM_RUNNERS` line, in configuration order. `unit_state` is the first word `systemctl is-active` prints (`active`, `inactive`, `failed`, ...) or `unknown`. `worker_pid` is the job worker process whose executable lives in that runner's directory, or `null` when the runner is idle. |
 | `workers[]` | Every busy job worker owned by the current user, including runners outside `GRM_RUNNERS`. `pid` is its process id; `directory` is the executable path with its last two components removed (`/srv/runners/web-app/bin/Runner.Worker` becomes `/srv/runners/web-app`, also for `bin.<version>`). Older producers may omit this array; readers treat it as empty. |
 | `slots.records[]` | Live records after in-memory reaping, in state-file order. `kind` is `holding`, `queued` or `parked`; queue order is ascending `ticket`. `holder_pid` equals a runner's `worker_pid` when the job came through the runner hooks. `since` is the last transition (`null` for records older than the field). `unparking` is true while a parked job is actively asking for its units back. |

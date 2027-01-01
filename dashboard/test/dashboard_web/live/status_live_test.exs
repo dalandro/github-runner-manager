@@ -118,6 +118,7 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, ".tile")
 
       assert has_element?(view, "#disk-available", "721 GiB")
+      assert has_element?(view, "#disk-available", "Free on the runners' disk")
       assert has_element?(view, "#gate", "Heavy steps may start")
       refute has_element?(view, "#gate.gate-warn")
       refute has_element?(view, "#quiet")
@@ -399,10 +400,18 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#meter-load", "1.5× the limit")
   end
 
+  test "a disk the operator chose is named as that, without its path", %{conn: conn} do
+    status = Fixtures.status(&put_in(&1, ["host", "disk_configured"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#disk-available", "Free on the GRM_DISK_PATH disk")
+  end
+
   test "an older host reading shows disk space as unavailable", %{conn: conn} do
     status =
       Fixtures.status(
-        &update_in(&1, ["host"], fn host -> Map.delete(host, "disk_available_mb") end)
+        fn document -> update_in(document, ["host"], &Map.drop(&1, ["disk_available_mb", "disk_configured"])) end
       )
 
     start_poller(stub({:ok, status}))

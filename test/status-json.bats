@@ -174,13 +174,13 @@ SCRIPT
 
   run "$GRM_ROOT/bin/grm-status" --json --public
   [ "$status" -eq 0 ]
-  [ "$(json 'document["host"]["disk_available_mb"]')" = 3072 ]
+  [ "$(json 'document["host"]["disk_available_mb"], document["host"]["disk_configured"]')" = '(3072, True)' ]
   [[ $output != *'build volume'* ]]
   run "$GRM_ROOT/bin/grm-status"
-  [[ $output == *'disk free: 3072 MiB'* ]]
+  [[ $output == *'free on the GRM_DISK_PATH disk: 3072 MiB'* && $output != *'build volume'* ]]
 
   run env GRM_CONFIG=/dev/null "$GRM_ROOT/bin/grm-status" --json
-  [ "$(json 'document["host"]["disk_available_mb"]')" = 2048 ]
+  [ "$(json 'document["host"]["disk_available_mb"], document["host"]["disk_configured"]')" = '(2048, False)' ]
   run env GRM_DISK_PATH=/missing "$GRM_ROOT/bin/grm-status" --json
   [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
 }

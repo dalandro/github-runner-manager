@@ -233,8 +233,8 @@ follow the system setting; the header button overrides it.
   idle. Only actual holding is amber: an idle host has no work to delay.
   Reasons name load/memory limits or missing readings. The meters label their
   threshold at mid-scale; load at or above its limit also shows the multiple.
-  *Disk free* is the disk the runners are on, or the one `GRM_DISK_PATH`
-  names; no gate checks it, so it has no threshold and never turns amber.
+  *Free on the runners' disk* becomes *Free on the GRM_DISK_PATH disk* when that
+  setting names another; no gate checks it, so it has no threshold and never turns amber.
 - **Quiet**: empty queue, unused slots, free/absent device lock and empty events
   become muted rows below the cards, in that order. No empty cards or pool.
 - **Freshness**: "updated" is the last successful read of the host; "last
