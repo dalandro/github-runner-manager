@@ -374,7 +374,7 @@ defmodule DashboardWeb.StatusComponents do
         </p>
         <ul class="rows">
           <li
-            :for={%{worker: worker, record: record} <- @unlisted}
+            :for={%{worker: worker, record: record, activity: activity} <- @unlisted}
             class="row"
             id={"worker-#{worker.pid}"}
           >
@@ -388,9 +388,8 @@ defmodule DashboardWeb.StatusComponents do
               <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
-              <p :if={record} class={["state", "state-#{Overview.job_activity(record)}"]}>
-                <.icon name={activity_icon(Overview.job_activity(record))} />
-                {activity_word(Overview.job_activity(record))}
+              <p class={["state", "state-#{activity}"]}>
+                <.icon name={activity_icon(activity)} /> {activity_word(activity)}
               </p>
               <p class="muted">pid {worker.pid}</p>
             </div>

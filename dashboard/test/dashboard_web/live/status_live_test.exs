@@ -557,6 +557,9 @@ defmodule DashboardWeb.StatusLiveTest do
 
     assert has_element?(view, "#unlisted-workers", "/srv/runners/other")
     assert has_element?(view, "#worker-60002", "pid 60002")
+    # No slot record: a worker outside the slot gate runs without waiting.
+    assert has_element?(view, "#worker-60001 .state-running", "Running")
+    assert has_element?(view, "#worker-60002 .state-running", "Running")
     # With no runners listed the tools may be on defaults; say how to point them at a config.
     assert has_element?(view, "#runners", "GRM_CONFIG")
   end

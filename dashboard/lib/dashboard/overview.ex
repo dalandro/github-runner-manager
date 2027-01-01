@@ -77,11 +77,25 @@ defmodule Dashboard.Overview do
     Enum.reject(workers, &MapSet.member?(listed, &1.pid))
   end
 
-  @doc "The unlisted workers with their slot records, as the page lists them."
-  @spec unlisted_rows(Status.t()) :: [%{worker: Worker.t(), record: SlotRecord.t() | nil}]
+  @doc """
+  The unlisted workers with their slot records and what they are doing, as the
+  page lists them. One without a record is outside the slot gate: it runs.
+  """
+  @spec unlisted_rows(Status.t()) :: [
+          %{
+            worker: Worker.t(),
+            record: SlotRecord.t() | nil,
+            activity: :running | :queued | :parked
+          }
+        ]
   def unlisted_rows(%Status{slots: slots} = status) do
     by_holder = records_by_holder(slots)
-    Enum.map(unlisted_workers(status), &%{worker: &1, record: Map.get(by_holder, &1.pid)})
+
+    for worker <- unlisted_workers(status) do
+      record = Map.get(by_holder, worker.pid)
+      activity = if record, do: job_activity(record), else: :running
+      %{worker: worker, record: record, activity: activity}
+    end
   end
 
   @doc "Whether any runner, unlisted worker or slot record represents work."
