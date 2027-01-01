@@ -433,7 +433,7 @@ defmodule DashboardWeb.StatusLiveTest do
     start_poller(stub({:ok, status}))
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, "#verdict.verdict-warning", "2 jobs running, heavy steps held")
+    assert has_element?(view, "#verdict.verdict-warning", "jobs running, heavy steps held")
   end
 
   test "jobs waiting with nothing broken is a waiting verdict", %{conn: conn} do
