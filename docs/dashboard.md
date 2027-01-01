@@ -39,7 +39,7 @@ bin/grm-status --json    # the document the dashboard reads
 Off unless switched on. `grm-status` sees a job only once a runner has taken it,
 so with every runner busy the page can say "0 waiting" while jobs queue on
 GitHub. With a read-only token the dashboard asks GitHub too, and the capacity
-strip reads `5 waiting`, `0 here · 5 on GitHub`.
+strip gains a line under what waits here: `5 on GitHub, 1m 30s ago`.
 
 To switch it on:
 
@@ -48,35 +48,55 @@ To switch it on:
    repositories, *Only select repositories* and the ones in `GRM_RUNNERS`, and
    one repository permission: **Actions: Read-only** (GitHub adds *Metadata:
    Read-only* itself). Give it an expiry date.
-2. Save it as one line in a file only this account can read:
+2. Save it as one line in a file only this account can read. Run this in Bash,
+   then paste the token and press Enter. The token does not show on the screen,
+   and an older file is replaced, whatever its permissions were:
 
    ```bash
    mkdir -p ~/.config/grm
-   (umask 077; cat > ~/.config/grm/github-token)   # paste, Enter, Ctrl-D
+   (
+     read -rsp 'Token: ' token && echo &&
+       file=$(mktemp ~/.config/grm/github-token.XXXXXX) &&   # mktemp: mode 600
+       printf '%s\n' "$token" > "$file" &&
+       mv -f "$file" ~/.config/grm/github-token
+   )
    ```
 
-3. In `config.env`: `GRM_GITHUB_TOKEN_FILE="$HOME/.config/grm/github-token"`, then
+3. In `config.env`, give every runner in `GRM_RUNNERS` the labels it was
+   registered with. The count goes by them: a runner without any is named on the
+   page as one that can't be counted, and a job that asks for a label missing
+   from its line is left out.
+4. In `config.env`: `GRM_GITHUB_TOKEN_FILE="$HOME/.config/grm/github-token"`, then
    restart the dashboard.
 
 - **What counts**: queued jobs in the repositories in `GRM_RUNNERS` whose labels
-  one of those runners all has. The labels come from `GRM_RUNNERS`, plus the
-  ones GitHub gives every runner (`self-hosted`, `linux`, the architecture), so
-  list a runner's own labels there or its jobs are missed. A job that has
-  reached this host is no longer queued on GitHub: none is counted twice.
-- **When GitHub can't be asked** (an error, a rate limit, a refused token, or an
-  answer over ten minutes old) the strip says so instead of showing 0. The
-  reason is in the dashboard's log, never the token.
+  one of those runners all has: its labels there, plus the ones GitHub gives
+  every runner (`self-hosted`, `linux`, the architecture).
+- **Two counts, never one sum**: what waits here is seconds old, GitHub's count is
+  minutes old. A job that a runner took in between is in both until GitHub is
+  asked again, and one that has already finished can still be in GitHub's. That
+  is why it shows its age.
+- **When GitHub can't be asked** (an error, a rate limit, a refused token, no
+  runners in `GRM_RUNNERS`, or an answer over ten minutes old) the strip says so
+  instead of showing 0. The reason is in the dashboard's log, never the token.
 - **How often**: every two minutes, in the background; no page waits for it. One
   count is two requests per repository and one per active run. 13 repositories
-  with nothing running take 26 requests, 780 an hour; GitHub allows 5,000 an
-  hour. The wait grows with the size of a count, so a working count stays
-  under 2,000 an hour. After a failure the wait doubles, up to 15 minutes, or
-  until a rate limit ends.
+  with nothing running take 26 requests, 780 an hour. The wait grows with the
+  size of a count, so a working count stays under 2,000 an hour. After a failure
+  the wait doubles, up to 15 minutes, and a rate limit is waited out for as long
+  as GitHub asks.
+- **GitHub's limit is shared**: an account has [5,000 requests an
+  hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+  for all its tokens, its `gh` commands and the apps acting for it together. The
+  count takes 16% of that in the example above and at most 40%. If other tools
+  on the account use a lot, either can run into the limit: then the strip says
+  GitHub couldn't be asked, and the other tools are refused until the hour ends.
 - **Limits**: a fine-grained token covers one owner. With runners for several
-  owners GitHub refuses the others, and the strip says it couldn't be asked. A
-  repository with over 100 queued or running
-  runs, or a run with over 100 jobs, reads as "couldn't be asked". The relay
-  page and `grm-status` do not have the count.
+  owners GitHub refuses the others, and the strip says it couldn't be asked. So
+  it does for a repository with over 100 queued or running runs, a run with over
+  100 jobs, or a count that needs over 150 requests (more than 75 repositories,
+  or fewer with many active runs). The relay page, the demo and `grm-status` do
+  not have the count.
 - **The token's reach**: it can read runs and logs of the chosen repositories and
   change nothing. While runners and the dashboard share an account, every job
   on this host can read the file ([separate
@@ -235,12 +255,13 @@ follow the system setting; the header button overrides it.
 
 - **Verdict**, first: red *attention* for down runners, no configured runners,
   jobs on unlisted runners, a stale lock or an unclaimed lock, in that order.
-  Otherwise amber *waiting* for jobs queued, parked or held by GitHub; otherwise green *all
-  clear*, with the running count or "nothing running, nothing waiting".
+  Otherwise amber *waiting* for jobs queued, parked or held by GitHub, here and
+  on GitHub named apart; otherwise green *all clear*, with the running count or "nothing running, nothing waiting".
   Details show slot waits, device waits, running jobs and any held heavy steps.
   A failed read replaces the verdict with the stale message.
 - **Capacity strip**: runners busy and idle/down; slot units used/free; total
-  waiting, split between slots and device, with the longest slot wait. Three
+  waiting, split between slots and device, with the longest slot wait, and
+  GitHub's count on its own line when switched on. Three
   cells stay across on a phone. Coloured edges and icons flag down runners,
   overcommit and waiting work.
 - **Cards**: queue first, then runners and slots; device lock, host and events
