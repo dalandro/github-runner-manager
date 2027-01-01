@@ -268,16 +268,43 @@ defmodule Dashboard.OverviewTest do
                Overview.verdict(Fixtures.idle_status(), Fixtures.now())
     end
 
-    test "jobs GitHub is holding are waiting too" do
-      idle = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), 5)
-      assert %{level: :waiting, headline: "5 jobs waiting"} = idle
-      assert "5 jobs on GitHub waiting for a runner" in idle.details
+    defp on_github(waiting, uncounted \\ []),
+      do: %{waiting: waiting, uncounted: uncounted, age: 90}
 
-      none = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), 0)
+    test "jobs GitHub is holding are waiting too, with the count's age" do
+      idle = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(5))
+      assert %{level: :waiting, headline: "5 jobs waiting on GitHub"} = idle
+      assert "5 jobs on GitHub waiting for a runner, counted 1m 30s ago" in idle.details
+
+      none = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(0))
       assert none.headline == "All clear: nothing running, nothing waiting"
     end
 
+    test "jobs waiting here and on GitHub are told apart, never added up" do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+          end)
+        end)
+
+      verdict = Overview.verdict(status, Fixtures.now(), on_github(5))
+      assert verdict.headline == "3 jobs waiting here · 5 jobs waiting on GitHub"
+      assert Overview.verdict(status, Fixtures.now()).headline == "3 jobs waiting"
+    end
+
+    test "a runner GitHub's count leaves out is named, and only this host is called clear" do
+      verdict = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), on_github(0, ["api"]))
+
+      assert verdict.headline == "All clear here: nothing running, nothing waiting"
+
+      assert "GitHub jobs for api can't be counted: no labels in GRM_RUNNERS" in verdict.details
+    end
+
     test "without GitHub's answer, only this host is called clear" do
+      asking = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), :asking)
+      assert asking.headline == "All clear here: nothing running, nothing waiting"
+
       verdict = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), :unavailable)
 
       assert verdict.headline == "All clear here: nothing running, nothing waiting"

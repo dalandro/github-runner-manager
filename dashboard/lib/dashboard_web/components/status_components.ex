@@ -205,7 +205,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:queued, length(Overview.queue(assigns.status.slots)))
       |> assign(:parked, length(Overview.parked(assigns.status.slots)))
       |> assign(:longest, Overview.longest_wait(assigns.status.slots, assigns.now))
-      |> then(&assign(&1, :waiting, &1.queued + &1.parked + on_github_count(&1.on_github)))
+      |> then(&assign(&1, :waiting, &1.queued + &1.parked))
 
     ~H"""
     <section id="strip" class="strip" aria-label="Capacity">
@@ -233,30 +233,38 @@ defmodule DashboardWeb.StatusComponents do
       <.strip_cell
         label="Waiting"
         id="strip-waiting"
-        tone={if @waiting > 0 or @on_github == :unavailable, do: :warn, else: :plain}
+        tone={if @waiting > 0 or github_tone?(@on_github), do: :warn, else: :plain}
       >
-        <:value>
-          {@waiting} waiting{if @on_github in [:asking, :unavailable], do: " here"}
-        </:value>
-        <:detail :if={@on_github == nil}>
+        <:value>{@waiting} waiting{if @on_github, do: " here"}</:value>
+        <:detail :if={@waiting > 0 or @on_github == nil}>
           <span :if={@waiting == 0}>nobody is held back</span>
           <span :if={@queued > 0}>{@queued} for slots</span>
           <span :if={@queued > 0 and @parked > 0}> · </span>
           <span :if={@parked > 0}>{@parked} for the device</span>
           <span :if={@longest != nil}> · longest {Overview.format_duration(@longest)}</span>
         </:detail>
-        <:detail :if={is_integer(@on_github)}>
-          {@queued + @parked} here · {@on_github} on GitHub
-        </:detail>
-        <:detail :if={@on_github == :asking}>asking GitHub…</:detail>
-        <:detail :if={@on_github == :unavailable}>GitHub couldn't be asked</:detail>
+        <:detail :for={words <- github_words(@on_github)}>{words}</:detail>
       </.strip_cell>
     </section>
     """
   end
 
-  defp on_github_count(count) when is_integer(count), do: count
-  defp on_github_count(_off_or_unknown), do: 0
+  # GitHub's count is a line of its own with its age: see `GitHubWaiting`.
+  defp github_words(nil), do: []
+  defp github_words(:asking), do: ["asking GitHub…"]
+  defp github_words(:unavailable), do: ["GitHub couldn't be asked"]
+
+  defp github_words(%{waiting: waiting, uncounted: uncounted, age: age}) do
+    count =
+      if waiting, do: ["#{waiting} on GitHub, #{Overview.format_duration(age)} ago"], else: []
+
+    count ++ if(uncounted != [], do: [Overview.uncounted_words(uncounted)], else: [])
+  end
+
+  defp github_tone?(%{waiting: waiting, uncounted: uncounted}),
+    do: (waiting || 0) > 0 or uncounted != []
+
+  defp github_tone?(reading), do: reading == :unavailable
 
   attr :label, :string, required: true
   attr :id, :string, required: true
@@ -269,7 +277,7 @@ defmodule DashboardWeb.StatusComponents do
     <div class={["strip-cell", "strip-#{@tone}"]} id={@id}>
       <p class="strip-label"><.icon name={strip_icon(@tone)} /> {@label}</p>
       <p class="strip-value">{render_slot(@value)}</p>
-      <p class="strip-detail">{render_slot(@detail)}</p>
+      <p :for={detail <- @detail} class="strip-detail">{render_slot(detail)}</p>
     </div>
     """
   end

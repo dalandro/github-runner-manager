@@ -80,8 +80,12 @@ defmodule Dashboard.GitHubWaitingTest do
   end
 
   test "current/2 stops trusting a count after ten minutes" do
-    assert GitHubWaiting.current({:ok, 5, 1_000}, 1_600) == 5
-    assert GitHubWaiting.current({:ok, 5, 1_000}, 1_601) == :unavailable
+    reading = {:ok, %{waiting: 5, uncounted: ["plain"], requests: 3}, 1_000}
+
+    assert GitHubWaiting.current(reading, 1_600) ==
+             %{waiting: 5, uncounted: ["plain"], age: 600}
+
+    assert GitHubWaiting.current(reading, 1_601) == :unavailable
     assert GitHubWaiting.current(:unavailable, 1_000) == :unavailable
     assert GitHubWaiting.current(nil, 1_000) == nil
   end

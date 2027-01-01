@@ -3,7 +3,9 @@ defmodule Dashboard.GitHubWaiting do
   Counts the jobs GitHub is holding because no runner has taken them yet. They
   have not reached this host, so `grm-status` cannot know about them. A job
   that has reached it is `in_progress` to GitHub, even while it waits for
-  slots here, so the two counts never overlap.
+  slots here. GitHub's count is minutes old, though, so a job a runner took
+  since then is in both counts: the page shows them apart, with this one's age,
+  and never adds them.
 
   Pure functions: `Dashboard.GitHubWaiting.Client` asks GitHub and
   `Dashboard.GitHubWaiting.Poller` decides when.
@@ -21,7 +23,15 @@ defmodule Dashboard.GitHubWaiting do
   @type reading :: :asking | {:ok, count(), non_neg_integer()} | :unavailable
 
   @typedoc "What the page may say now; `nil` when the count is switched off."
-  @type current :: nil | :asking | :unavailable | count()
+  @type current ::
+          nil
+          | :asking
+          | :unavailable
+          | %{
+              waiting: non_neg_integer() | nil,
+              uncounted: [String.t()],
+              age: non_neg_integer()
+            }
 
   @typedoc """
   `waiting` leaves out the jobs of `uncounted`, the runners whose line names no
@@ -43,7 +53,10 @@ defmodule Dashboard.GitHubWaiting do
   @doc "A reading as of `now`: one older than ten minutes no longer counts."
   @spec current(reading() | nil, non_neg_integer()) :: current()
   def current({:ok, _count, at}, now) when now - at > @max_age_seconds, do: :unavailable
-  def current({:ok, count, _at}, _now), do: count
+
+  def current({:ok, %{waiting: waiting, uncounted: uncounted}, at}, now),
+    do: %{waiting: waiting, uncounted: uncounted, age: max(now - at, 0)}
+
   def current(reading, _now), do: reading
 
   @doc """
