@@ -157,7 +157,8 @@ restart by itself.
   get a 403. Restrict access in the network's own rules as well: that layer
   stops other devices before they reach the machine at all.
 - **What they see:** everything on the page: runner names, repository names,
-  job labels, process ids, load, memory and free disk space, lock holders and recent events.
+  job labels, process ids, load, memory and free disk space, lock holders and
+  recent events.
 - **What they can do:** look. The page takes no input: no buttons that reach
   the server, no forms, no parameters, and one route that only reads. A test
   (`dashboard/test/dashboard_web/view_only_test.exs`) flags the usual ways an
