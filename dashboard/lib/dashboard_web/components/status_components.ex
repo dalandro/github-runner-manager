@@ -319,6 +319,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:listed, groups.listed)
       |> assign(:idle, groups.idle)
       |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
+      |> assign(:by_holder, Map.new(assigns.status.slots.records, &{&1.holder_pid, &1}))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
     ~H"""
@@ -366,10 +367,6 @@ defmodule DashboardWeb.StatusComponents do
           </div>
         </li>
       </ul>
-      <p :if={@idle != []} id="idle-runners" class="idle-runners">
-        <.icon name={:idle} />
-        <span>{length(@idle)} idle: {Enum.map_join(@idle, ", ", & &1.runner.name)}</span>
-      </p>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
           {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
@@ -378,8 +375,15 @@ defmodule DashboardWeb.StatusComponents do
         </p>
         <ul class="rows">
           <li :for={worker <- @unlisted} class="row" id={"worker-#{worker.pid}"}>
+            <% record = @by_holder[worker.pid] %>
             <div class="row-main">
-              <p class="row-title">{worker.directory}</p>
+              <p class="row-title">
+                <.job_link :if={record} record={record}>
+                  {worker.directory}
+                </.job_link>
+                <span :if={!record}>{worker.directory}</span>
+              </p>
+              <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
               <p class="muted">pid {worker.pid}</p>
@@ -387,6 +391,10 @@ defmodule DashboardWeb.StatusComponents do
           </li>
         </ul>
       </div>
+      <p :if={@idle != []} id="idle-runners" class="idle-runners">
+        <.icon name={:idle} />
+        <span>{length(@idle)} idle: {Enum.map_join(@idle, ", ", & &1.runner.name)}</span>
+      </p>
     </section>
     """
   end
@@ -531,7 +539,7 @@ defmodule DashboardWeb.StatusComponents do
       <header class="card-header">
         <h2 id="queue-title">Queue</h2>
         <p class="muted">
-          <span id="tile-queue">{length(@queue)} waiting</span> · admitted in this order
+          <span id="tile-queue">{length(@queue)} waiting</span> · in ticket order
         </p>
       </header>
       <ol class="rows rows-tight queue">
@@ -577,12 +585,20 @@ defmodule DashboardWeb.StatusComponents do
   # Opens the job's detail view with the browser's own popover: no event
   # reaches the server and no script of ours runs. The row is the target: the
   # button's ::after covers it, so a tap anywhere on the row opens the view.
+  # Its accessible name includes the job's: one repository can have several.
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {job_or_ticket(@record)}, job details</span>
     </button>
     """
+  end
+
+  defp job_or_ticket(record) do
+    case JobDetails.summary(record) do
+      %{job: job} when is_binary(job) -> job
+      _unknown -> "ticket #{record.ticket}"
+    end
   end
 
   attr :record, SlotRecord, required: true
