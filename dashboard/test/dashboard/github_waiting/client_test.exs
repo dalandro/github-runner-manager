@@ -47,15 +47,15 @@ defmodule Dashboard.GitHubWaiting.ClientTest do
     file = Path.join(directory, "token")
     File.write!(file, @token <> "\n")
     File.chmod!(file, 0o600)
-    %{base: "http://127.0.0.1:#{port}", file: file}
+    %{base: "http://127.0.0.1:#{port}", token_file: file}
   end
 
-  test "sends the file's token and decodes the reply", %{base: base, file: file} do
+  test "sends the file's token and decodes the reply", %{base: base, token_file: file} do
     assert {:ok, %{"total_count" => 0}} = Client.get(base, file, "/ok")
     assert_received {:asked, "/ok", ["Bearer " <> @token]}
   end
 
-  test "refusals are errors, and say when a rate limit ends", %{base: base, file: file} do
+  test "refusals are errors, and say when a rate limit ends", %{base: base, token_file: file} do
     assert {:error, {:http, 404, "/missing"}} = Client.get(base, file, "/missing")
     assert {:error, {:http, 403, "/forbidden"}} = Client.get(base, file, "/forbidden")
     assert {:error, :bad_reply} = Client.get(base, file, "/html")
@@ -64,16 +64,16 @@ defmodule Dashboard.GitHubWaiting.ClientTest do
     assert_in_delta until, System.system_time(:second) + 60, 5
   end
 
-  test "does not follow a redirect with the token", %{base: base, file: file} do
+  test "does not follow a redirect with the token", %{base: base, token_file: file} do
     assert {:error, {:http, 302, "/moved"}} = Client.get(base, file, "/moved")
     refute_received {:asked, "/ok", _token}
   end
 
-  test "nobody listening is an error", %{file: file} do
+  test "nobody listening is an error", %{token_file: file} do
     assert {:error, :unreachable} = Client.get("http://127.0.0.1:1", file, "/ok")
   end
 
-  test "a token other accounts can read, or none, is never sent", %{base: base, file: file} do
+  test "a token other accounts can read, or none, is never sent", %{base: base, token_file: file} do
     File.chmod!(file, 0o640)
     assert {:error, :no_token} = Client.get(base, file, "/ok")
     File.chmod!(file, 0o600)
