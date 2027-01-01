@@ -655,6 +655,9 @@ defmodule DashboardWeb.StatusComponents do
             <span :if={@details.run_attempt && @details.run_attempt > 1} class="muted">
               · attempt {@details.run_attempt}
             </span>
+            <div :if={@details.run_url}>
+              <.maybe_link href={@details.run_url}>Cancel on GitHub</.maybe_link>
+            </div>
           </dd>
         </div>
         <div>

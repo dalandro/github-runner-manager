@@ -213,6 +213,18 @@ defmodule DashboardWeb.StatusLiveTest do
       end
     end
 
+    test "Cancel on GitHub opens the run only when its URL is known", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#job-38 a[href="https://github.example.com/org/mobile-app/actions/runs/8123456789"][target="_blank"][rel="noopener noreferrer"]),
+               "Cancel on GitHub"
+             )
+
+      refute has_element?(view, "#job-43", "Cancel on GitHub")
+    end
+
     test "a pull request job's view links its run, pull request and commit", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
