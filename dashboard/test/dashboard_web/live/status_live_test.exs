@@ -210,17 +210,18 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, "#queue li:nth-child(1)", "#212")
     end
 
-    test "lists the queue in ticket order with what each job needs", %{conn: conn} do
+    test "lists the queue with what each job needs, and says its order", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#tile-queue", "2 waiting")
+      assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
       assert has_element?(view, "#parked", "org/tablet-app")
     end
 
-    test "buttons for one repository's jobs are told apart by job name, else by ticket", %{
+    test "buttons for one repository's jobs are told apart by job name and ticket", %{
       conn: conn,
       snapshot: snapshot
     } do
@@ -232,7 +233,11 @@ defmodule DashboardWeb.StatusLiveTest do
       {:ok, view, _html} = live(conn, ~p"/")
       publish(%{snapshot | status: status})
 
-      assert has_element?(view, "#queue li:nth-child(1) button", "org/api, test, job details")
+      assert has_element?(
+               view,
+               "#queue li:nth-child(1) button",
+               "org/api, test, ticket 42, job details"
+             )
 
       assert has_element?(
                view,
