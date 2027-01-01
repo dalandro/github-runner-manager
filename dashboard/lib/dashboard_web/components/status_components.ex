@@ -368,7 +368,7 @@ defmodule DashboardWeb.StatusComponents do
       </ul>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
-          {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
+          {length(@unlisted)} {plural(length(@unlisted), "job")} that no runner in
           <code>GRM_RUNNERS</code>
           matches.
         </p>
@@ -388,6 +388,10 @@ defmodule DashboardWeb.StatusComponents do
               <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
+              <p :if={record} class={["state", "state-#{Overview.job_activity(record)}"]}>
+                <.icon name={activity_icon(Overview.job_activity(record))} />
+                {activity_word(Overview.job_activity(record))}
+              </p>
               <p class="muted">pid {worker.pid}</p>
             </div>
           </li>

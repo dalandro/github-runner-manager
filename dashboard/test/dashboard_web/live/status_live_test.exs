@@ -175,6 +175,24 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#unlisted-workers + #idle-runners:last-child")
     end
 
+    test "an unlisted worker's row says when its job waits for the device", %{
+      conn: conn,
+      snapshot: snapshot
+    } do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] in ["tablet-app", "web-app"]))
+          end)
+        end)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      publish(%{snapshot | status: status})
+
+      assert has_element?(view, "#worker-52291 .state-parked", "Waiting for device")
+      assert has_element?(view, "#worker-52877 .state-running", "Running")
+    end
+
     test "a runner not named after its repository keeps the repository", %{
       conn: conn,
       snapshot: snapshot
@@ -511,7 +529,7 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(
              view,
              "#unlisted-workers",
-             "2 jobs running that no runner in GRM_RUNNERS matches"
+             "2 jobs that no runner in GRM_RUNNERS matches"
            )
 
     assert has_element?(view, "#unlisted-workers", "/srv/runners/other")
