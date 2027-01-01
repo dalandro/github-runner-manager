@@ -204,6 +204,8 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#runner-mobile-app", "org/mobile-app")
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
+      refute has_element?(view, "#queue li:nth-child(1)", "test")
+      refute has_element?(view, "#queue li:nth-child(1)", "#212")
     end
 
     test "lists the queue in admission order with what each job needs", %{conn: conn} do
