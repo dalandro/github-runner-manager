@@ -208,10 +208,11 @@ defmodule DashboardWeb.StatusLiveTest do
       refute has_element?(view, "#queue li:nth-child(1)", "#212")
     end
 
-    test "lists the queue in ticket order with what each job needs", %{conn: conn} do
+    test "lists the queue with what each job needs, and says its order", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#tile-queue", "2 waiting")
+      assert has_element?(view, "#queue header", "returning jobs first, then by ticket")
       assert has_element?(view, "#queue li:nth-child(1)", "org/data-pipeline")
       assert has_element?(view, "#queue li:nth-child(1)", "needs 2 units")
       assert has_element?(view, "#queue li:nth-child(2)", "org/api")
