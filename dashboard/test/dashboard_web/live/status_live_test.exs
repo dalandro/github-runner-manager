@@ -218,7 +218,7 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#parked", "org/tablet-app")
     end
 
-    test "buttons for one repository's jobs are told apart by job name, else by ticket", %{
+    test "buttons for one repository's jobs are told apart by job name and ticket", %{
       conn: conn,
       snapshot: snapshot
     } do
@@ -230,7 +230,11 @@ defmodule DashboardWeb.StatusLiveTest do
       {:ok, view, _html} = live(conn, ~p"/")
       publish(%{snapshot | status: status})
 
-      assert has_element?(view, "#queue li:nth-child(1) button", "org/api, test, job details")
+      assert has_element?(
+               view,
+               "#queue li:nth-child(1) button",
+               "org/api, test, ticket 42, job details"
+             )
 
       assert has_element?(
                view,
