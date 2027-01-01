@@ -295,18 +295,28 @@ defmodule DashboardWeb.StatusLiveTest do
       end
     end
 
-    test "a pull request job's view links its run, pull request and commit", %{conn: conn} do
+    test "Cancel on GitHub opens the run only when its URL is known", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#job-38 a[href="https://github.example.com/org/mobile-app/actions/runs/8123456789"][target="_blank"][rel="noopener noreferrer"]),
+               "Cancel on GitHub"
+             )
+
+      refute has_element?(view, "#job-43", "Cancel on GitHub")
+
+      # The run number is text: a second link would go to the same address.
+      assert has_element?(view, "#job-38 dd", "8123456789")
+      refute has_element?(view, "#job-38 a", "8123456789")
+    end
+
+    test "a pull request job's view links its repository, pull request and commit", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#job-38 h2", "org/mobile-app")
       assert has_element?(view, "#job-38", "Android")
       assert has_element?(view, "#job-38", "e2e-android")
-
-      assert has_element?(
-               view,
-               ~s(#job-38 a[href="https://github.example.com/org/mobile-app/actions/runs/8123456789"][rel="noopener noreferrer"]),
-               "8123456789"
-             )
 
       assert has_element?(
                view,

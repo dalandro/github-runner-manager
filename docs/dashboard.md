@@ -219,8 +219,10 @@ follow the system setting; the header button overrides it.
   pull request with its title when the run belongs to one, the branch, the
   short commit, event, actor, runner, units, what the job waits on and its place
   in the queue, when it reached the host, when it last got its units, how long it
-  has been on the host and what it is expected to take. Run, pull request and commit link to the job's GitHub
-  server (`GITHUB_SERVER_URL`). All of it comes from the
+  has been on the host and what it is expected to take. Pull request and
+  commit link to the job's GitHub server (`GITHUB_SERVER_URL`). When the run's
+  address is known, **Cancel on GitHub** under its number opens it in a new tab.
+  A viewer with permission can cancel the run there. All of it comes from the
   [job record](job-slots.md#job-records) the start hook writes, through
   `grm-status --json`; the page fetches nothing. A job admitted before the
   hooks recorded jobs, or a field the record lacks, reads "unknown".
