@@ -25,7 +25,8 @@ defmodule Dashboard.GitHubWaitingTest do
           page("workflow_runs", [%{"id" => 17}])
       end
 
-      assert {:ok, %{waiting: 2, requests: 3}} = GitHubWaiting.count(@runners, @implied, get)
+      assert {:ok, %{waiting: 2, uncounted: [], requests: 3}} =
+               GitHubWaiting.count(@runners, @implied, get)
     end
 
     test "a failed request or a list over one page is never an empty queue" do
@@ -57,6 +58,19 @@ defmodule Dashboard.GitHubWaitingTest do
     test "no runners is an error, not an empty queue" do
       get = fn path -> flunk("asked for #{path}") end
       assert {:error, :no_runners} = GitHubWaiting.count([], @implied, get)
+    end
+
+    test "a runner without labels is named as not counted, never counted as 0" do
+      get = fn "/repos/garden/fern/actions/runs?" <> _query -> page("workflow_runs", []) end
+      runners = ["plain garden/moss 1" | @runners]
+
+      assert {:ok, %{waiting: 0, uncounted: ["plain"], requests: 2}} =
+               GitHubWaiting.count(runners, @implied, get)
+
+      get = fn path -> flunk("asked for #{path}") end
+
+      assert {:ok, %{waiting: nil, uncounted: ["plain"], requests: 0}} =
+               GitHubWaiting.count(["plain garden/moss 1"], @implied, get)
     end
 
     test "a runner line without owner/repository is an error, not a request" do

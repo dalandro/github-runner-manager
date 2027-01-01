@@ -18,12 +18,20 @@ defmodule Dashboard.GitHubWaiting do
   @max_age_seconds 600
 
   @typedoc "What the poller last learned, and when (epoch seconds)."
-  @type reading :: :asking | {:ok, non_neg_integer(), non_neg_integer()} | :unavailable
+  @type reading :: :asking | {:ok, count(), non_neg_integer()} | :unavailable
 
   @typedoc "What the page may say now; `nil` when the count is switched off."
-  @type current :: nil | :asking | :unavailable | non_neg_integer()
+  @type current :: nil | :asking | :unavailable | count()
 
-  @type count :: %{waiting: non_neg_integer(), requests: pos_integer()}
+  @typedoc """
+  `waiting` leaves out the jobs of `uncounted`, the runners whose line names no
+  labels; it is `nil` when that is every runner.
+  """
+  @type count :: %{
+          waiting: non_neg_integer() | nil,
+          uncounted: [String.t()],
+          requests: non_neg_integer()
+        }
   @type error ::
           Client.error()
           | :no_runners
@@ -41,7 +49,9 @@ defmodule Dashboard.GitHubWaiting do
   @doc """
   Counts queued jobs that one of `runners` could take. `runners` are
   `GRM_RUNNERS` lines; a runner can take a job when it has every label the job
-  asks for. `implied` are the labels GitHub gives a runner by itself. The first
+  asks for. `implied` are the labels GitHub gives a runner by itself. A line
+  without labels says nothing about which jobs its runner takes, so that runner
+  is named in `uncounted`. The first
   failed request, or a list longer than one page, ends the count: part of an
   answer would read as a smaller queue.
   """
@@ -50,7 +60,9 @@ defmodule Dashboard.GitHubWaiting do
   def count([], _implied, _get), do: {:error, :no_runners}
 
   def count(runners, implied, get) do
-    with {:ok, repositories} <- repositories(runners, implied),
+    {labelled, unlabelled} = Enum.split_with(runners, &labels?/1)
+
+    with {:ok, repositories} <- repositories(labelled, implied),
          for_runs = map_size(repositories) * length(@run_statuses),
          :ok <- within_budget(for_runs, :too_many_repositories),
          {:ok, runs} <- runs(Map.keys(repositories), get),
@@ -65,9 +77,17 @@ defmodule Dashboard.GitHubWaiting do
             uniq: true,
             do: job["id"]
 
-      {:ok, %{waiting: length(waiting), requests: requests}}
+      {:ok,
+       %{
+         waiting: if(labelled != [], do: length(waiting)),
+         uncounted: Enum.map(unlabelled, &(&1 |> String.split() |> hd())),
+         requests: requests
+       }}
     end
   end
+
+  # A malformed line counts as labelled, so that it is reported as malformed.
+  defp labels?(line), do: not match?([_name, _repository, _units], String.split(line))
 
   # Each repository with the label sets of its runners.
   defp repositories(runners, implied) do

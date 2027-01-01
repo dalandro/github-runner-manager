@@ -120,8 +120,8 @@ defmodule Dashboard.GitHubWaiting.Poller do
 
     {reading, failures} =
       case result do
-        {:ok, %{waiting: waiting}} ->
-          {{:ok, waiting, now}, 0}
+        {:ok, count} ->
+          {{:ok, count, now}, 0}
 
         {:error, reason} ->
           if state.failures == 0, do: Logger.warning("GitHub not asked: #{describe(reason)}")

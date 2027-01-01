@@ -18,7 +18,9 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
 
   test "publishes each count, and a failure replaces it" do
     {:ok, answers} =
-      Agent.start_link(fn -> [{:ok, %{waiting: 5, requests: 3}}, {:error, :unreachable}] end)
+      Agent.start_link(fn ->
+        [{:ok, %{waiting: 5, uncounted: [], requests: 3}}, {:error, :unreachable}]
+      end)
 
     count = fn ->
       Agent.get_and_update(answers, fn [next | rest] -> {next, rest ++ [next]} end)
@@ -27,7 +29,7 @@ defmodule Dashboard.GitHubWaiting.PollerTest do
     log =
       capture_log(fn ->
         server = start(count)
-        assert_receive {:github_waiting, {:ok, 5, _at}}
+        assert_receive {:github_waiting, {:ok, %{waiting: 5}, _at}}
         # The next count is two minutes away; ask for it at once.
         send(server, :count)
         assert_receive {:github_waiting, :unavailable}
