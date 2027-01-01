@@ -149,7 +149,7 @@ defmodule Dashboard.OverviewTest do
                Fixtures.status().slots |> Overview.jobs() |> Enum.map(& &1.ticket)
     end
 
-    test "a waiting job's place in the admission order, and none for the others" do
+    test "a waiting job's place in the queue, and none for the others" do
       slots = Fixtures.status().slots
       [mobile, tablet, _web, pipeline, api] = Overview.jobs(slots)
 

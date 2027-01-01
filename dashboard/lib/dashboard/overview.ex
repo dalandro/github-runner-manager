@@ -205,8 +205,9 @@ defmodule Dashboard.Overview do
   end
 
   @doc """
-  Who is waiting for units, in the order the gate will admit them: jobs asking
-  for their parked units back first, then the queue, each by ticket.
+  Who is waiting for units: jobs asking for their parked units back first, then
+  the queue, each by ticket. The gate lets repositories in `slots/first` in
+  earlier; `grm-status` does not publish that list.
   """
   @spec queue(Slots.t()) :: [SlotRecord.t()]
   def queue(%Slots{records: records}) do
@@ -227,7 +228,7 @@ defmodule Dashboard.Overview do
   @spec jobs(Slots.t()) :: [SlotRecord.t()]
   def jobs(%Slots{records: records}), do: Enum.sort_by(records, & &1.ticket)
 
-  @doc "A waiting job's place in the admission order and the queue's length, or `nil`."
+  @doc "A waiting job's place in `queue/1` and the queue's length, or `nil`."
   @spec queue_position(Slots.t(), SlotRecord.t()) :: {pos_integer(), pos_integer()} | nil
   def queue_position(%Slots{} = slots, %SlotRecord{ticket: ticket}) do
     queue = queue(slots)
