@@ -229,8 +229,9 @@ follow the system setting; the header button overrides it.
   median rather than the mean, because the runner does not tell the hook
   whether a run passed: one run that failed early or hung moves a median
   little. The relay view shows it too; durations are numbers only.
-- **Device lock**: *Held* by a live wrapper; *Unclaimed* when its wrapper is
-  gone; *Stale* when the watchdog reports a holder. The page never stops jobs.
+- **Device lock**: *Held* by a live wrapper, the lock's proper holder however
+  long it takes; *Unclaimed* when its wrapper is gone; *Stale* when the watchdog
+  reports a leftover process. The page never stops jobs.
 - **Host**: "Heavy steps may start" when the gate is open; "Heavy steps are
   held" when closed while work runs or waits; "Would hold heavy steps" when
   idle. Only actual holding is amber: an idle host has no work to delay.

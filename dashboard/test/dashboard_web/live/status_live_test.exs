@@ -133,7 +133,14 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#runner-legacy-tools", "Down")
 
       assert has_element?(view, "#device-lock", "e2e-android")
-      assert has_element?(view, "#device-lock", "no stale holders")
+
+      assert has_element?(
+               view,
+               "#device-lock .watchdog",
+               "No leftover process is holding the device: the job above is its proper holder."
+             )
+
+      assert has_element?(view, "#device-lock .watchdog", "only reports it and stops nothing")
       assert has_element?(view, "#events li", "org/api")
     end
 
@@ -509,7 +516,19 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#lock-stale", "adb")
     assert has_element?(view, "#lock-stale", "pid 50112")
     assert has_element?(view, "#lock-stale", "report-only")
-    refute has_element?(view, "#device-lock", "no stale holders")
+    refute has_element?(view, "#device-lock", "No leftover process")
+  end
+
+  test "under a properly held lock, kill mode says the watchdog can stop leftovers", %{
+    conn: conn
+  } do
+    status = Fixtures.status(&put_in(&1, ["device_lock", "watchdog", "kill"], true))
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#device-lock .watchdog", "its proper holder")
+    assert has_element?(view, "#device-lock .watchdog", "stops it if it is on the allow-list")
+    refute has_element?(view, "#device-lock .watchdog", "stops nothing")
   end
 
   test "a lock held with no live wrapper is flagged before the watchdog calls it stale", %{
