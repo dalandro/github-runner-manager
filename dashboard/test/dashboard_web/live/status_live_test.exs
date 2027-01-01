@@ -434,6 +434,8 @@ defmodule DashboardWeb.StatusLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     assert has_element?(view, "#verdict.verdict-warning", "jobs running, heavy steps held")
+    # The warning triangle, not the clock.
+    assert has_element?(view, ~s(#verdict svg path[d="M8 2.2l6.3 11.1H1.7z"]))
   end
 
   test "jobs waiting with nothing broken is a waiting verdict", %{conn: conn} do
