@@ -89,6 +89,22 @@ defmodule Dashboard.JobDetailsTest do
                %{job: "Release", subject: nil}
     end
 
+    test "blank names fall back to the workflow, then to the repository label" do
+      assert JobDetails.summary(record(%Job{job: "", workflow: "Release"})) ==
+               %{job: "Release", subject: nil}
+
+      assert JobDetails.summary(record(%Job{job: " ", workflow: ""})) == nil
+
+      assert JobDetails.summary(record(%Job{pull_request: 7, pull_request_title: ""})) ==
+               %{job: nil, subject: "#7"}
+    end
+
+    test "blank names are unknown in the details too" do
+      details = JobDetails.describe(record(%Job{job: "", workflow: " ", repository: ""}))
+
+      assert %{job: nil, workflow: nil, repository: "org/web-app"} = details
+    end
+
     test "is nil when the record says nothing about the job" do
       assert JobDetails.summary(record(%Job{})) == nil
     end
