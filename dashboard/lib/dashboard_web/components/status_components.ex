@@ -120,6 +120,7 @@ defmodule DashboardWeb.StatusComponents do
     do: "Reading failed: #{Source.describe_error(error)}. Still retrying, less often."
 
   defp verdict_icon(:clear), do: :ok
+  defp verdict_icon(:warning), do: :attention
   defp verdict_icon(:waiting), do: :waiting
   defp verdict_icon(:attention), do: :problem
 
@@ -361,7 +362,7 @@ defmodule DashboardWeb.StatusComponents do
             </p>
             <.estimate_bar
               :if={row.record}
-              estimate={estimate(row.record, @now)}
+              estimate={JobDetails.estimate(row.record, @now)}
               id={"runner-#{row.runner.name}-estimate"}
             />
           </div>
@@ -594,16 +595,9 @@ defmodule DashboardWeb.StatusComponents do
   defp job_link(assigns) do
     ~H"""
     <button type="button" class="job-link" popovertarget={"job-#{@record.ticket}"}>
-      {render_slot(@inner_block)}<span class="visually-hidden">, {job_and_ticket(@record)}, job details</span>
+      {render_slot(@inner_block)}<span class="visually-hidden">, {JobDetails.job_and_ticket(@record)}, job details</span>
     </button>
     """
-  end
-
-  defp job_and_ticket(record) do
-    case JobDetails.summary(record) do
-      %{job: job} when is_binary(job) -> "#{job}, ticket #{record.ticket}"
-      _unknown -> "ticket #{record.ticket}"
-    end
   end
 
   attr :record, SlotRecord, required: true
@@ -623,7 +617,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:id, "job-#{record.ticket}")
       |> assign(:details, JobDetails.describe(record))
       |> assign(:times, JobDetails.times(record, assigns.now))
-      |> assign(:estimate, estimate(record, assigns.now))
+      |> assign(:estimate, JobDetails.estimate(record, assigns.now))
       |> assign(:activity, Overview.job_activity(record))
       |> assign(:position, Overview.queue_position(assigns.status.slots, record))
       |> assign(:runner, Overview.runner_for(assigns.status, record))
@@ -776,10 +770,6 @@ defmodule DashboardWeb.StatusComponents do
     </div>
     """
   end
-
-  # How long the job has been on the host against its recent runs.
-  defp estimate(%SlotRecord{} = record, now),
-    do: Estimate.estimate(record.job.recent_durations, JobDetails.times(record, now).elapsed)
 
   attr :href, :string, default: nil
   slot :inner_block, required: true

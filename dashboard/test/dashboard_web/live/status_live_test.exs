@@ -449,6 +449,27 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#host", "These are the host's defaults")
   end
 
+  test "running jobs with heavy steps held is a warning, not a wait", %{conn: conn} do
+    status =
+      Fixtures.status(fn document ->
+        document
+        |> Map.update!("runners", fn runners ->
+          Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+        end)
+        |> update_in(["slots", "records"], fn records ->
+          Enum.filter(records, &(&1["kind"] == "holding"))
+        end)
+        |> put_in(["host", "load_1m"], 7.2)
+      end)
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#verdict.verdict-warning", "jobs running, heavy steps held")
+    # The warning triangle, not the clock.
+    assert has_element?(view, ~s(#verdict svg path[d="M8 2.2l6.3 11.1H1.7z"]))
+  end
+
   test "jobs waiting with nothing broken is a waiting verdict", %{conn: conn} do
     status =
       Fixtures.status(

@@ -8,7 +8,7 @@ defmodule Dashboard.Overview do
   seconds), so every derived value can be tested with plain data.
   """
 
-  alias Dashboard.Status
+  alias Dashboard.{JobDetails, Status}
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
@@ -82,7 +82,7 @@ defmodule Dashboard.Overview do
 
   @doc "The host verdict, with problems before waiting work and running work."
   @spec verdict(Status.t(), non_neg_integer()) :: %{
-          level: :clear | :waiting | :attention,
+          level: :clear | :warning | :waiting | :attention,
           headline: String.t(),
           details: [String.t()]
         }
@@ -95,6 +95,16 @@ defmodule Dashboard.Overview do
     pool = utilisation(status.slots)
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
+
+    jobs = jobs(status.slots)
+    slow = Enum.filter(jobs, &JobDetails.slowest?(&1, now))
+
+    warnings =
+      [
+        if(gate.state == :holding, do: "heavy steps held"),
+        if(slow != [], do: "#{counted(length(slow), "job")} slower than any recent run")
+      ]
+      |> Enum.reject(&is_nil/1)
 
     problems =
       [
@@ -127,16 +137,29 @@ defmodule Dashboard.Overview do
         if(running > 0,
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
-        if(gate.state == :holding, do: gate.sentence)
+        if(gate.state == :holding, do: gate.sentence),
+        if(slow != [],
+          do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", &name_among(&1, jobs))
+        )
       ]
       |> Enum.reject(&is_nil/1)
 
     {level, headline} =
       cond do
-        problems != [] -> {:attention, Enum.join(problems, " · ")}
-        queued + parked > 0 -> {:waiting, "#{counted(queued + parked, "job")} waiting"}
-        running > 0 -> {:clear, "All clear: #{counted(running, "job")} running"}
-        true -> {:clear, "All clear: nothing running, nothing waiting"}
+        problems != [] ->
+          {:attention, Enum.join(problems, " · ")}
+
+        queued + parked > 0 ->
+          {:waiting, "#{counted(queued + parked, "job")} waiting"}
+
+        warnings != [] ->
+          {:warning, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
+
+        running > 0 ->
+          {:clear, "All clear: #{counted(running, "job")} running"}
+
+        true ->
+          {:clear, "All clear: nothing running, nothing waiting"}
       end
 
     %{level: level, headline: headline, details: details}
@@ -157,6 +180,13 @@ defmodule Dashboard.Overview do
 
   defp counted(1, word), do: "1 #{word}"
   defp counted(count, word), do: "#{count} #{word}s"
+
+  # The repository, and which of its jobs when it has more than one.
+  defp name_among(job, jobs) do
+    if Enum.count(jobs, &(&1.label == job.label)) > 1,
+      do: "#{job.label} (#{JobDetails.job_and_ticket(job)})",
+      else: job.label
+  end
 
   defp lock_holder_detail(%DeviceLock{state: :held, holder: %{alive: true} = holder}),
     do: ", held by #{holder.repository}"

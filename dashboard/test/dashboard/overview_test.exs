@@ -302,7 +302,7 @@ defmodule Dashboard.OverviewTest do
     end
 
     test "running jobs with nobody waiting are all clear, with the free units" do
-      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 300)
 
       assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
       assert Enum.any?(verdict.details, &(&1 =~ "1 of 6 units free"))
@@ -417,13 +417,68 @@ defmodule Dashboard.OverviewTest do
       }
     end
 
-    test "a load gate holding heavy steps while jobs run is a detail, not a level" do
+    test "a load gate holding heavy steps turns the verdict amber" do
       status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+
+      # Five minutes earlier no job is slow, so only the gate can turn it.
+      verdict = Overview.verdict(status, Fixtures.now() - 300)
+
+      assert %{level: :warning, headline: "2 jobs running, heavy steps held"} = verdict
+      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+    end
+
+    test "a job slower than each of its recent runs turns the verdict amber and is named" do
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now())
+
+      assert %{level: :warning, headline: "2 jobs running, 1 job slower than any recent run"} =
+               verdict
+
+      assert "Slower than any recent run: org/web-app" in verdict.details
+    end
+
+    test "a slow job says which one it is when its repository has another job" do
+      # Both running jobs are org/web-app's now; only one of them is slow.
+      status =
+        running_status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            Enum.map(records, &Map.put(&1, "label", "org/web-app"))
+          end)
+        end)
 
       verdict = Overview.verdict(status, Fixtures.now())
 
-      assert verdict.level == :clear
-      assert "Heavy steps are held: load 7.20, limit 6" in verdict.details
+      assert verdict.headline == "2 jobs running, 1 job slower than any recent run"
+      assert "Slower than any recent run: org/web-app (build, ticket 41)" in verdict.details
+    end
+
+    test "a job past its expected time but not its slowest run stays green" do
+      # org/web-app is 170 s in: its median is 162 s, its slowest run 171 s.
+      verdict = Overview.verdict(running_status(& &1), Fixtures.now() - 24)
+      assert %{level: :clear, headline: "All clear: 2 jobs running"} = verdict
+    end
+
+    test "held heavy steps and a slow job share the headline" do
+      status = running_status(&put_in(&1, ["host", "load_1m"], 7.2))
+
+      assert Overview.verdict(status, Fixtures.now()).headline ==
+               "2 jobs running, heavy steps held, 1 job slower than any recent run"
+    end
+
+    test "a problem or a queue keeps the headline; the slow job is in the details" do
+      attention = Overview.verdict(Fixtures.status(), Fixtures.now())
+      assert %{level: :attention, headline: "1 runner down: legacy-tools"} = attention
+      assert "Slower than any recent run: org/web-app" in attention.details
+
+      queue =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.map(runners, &Map.put(&1, "unit_state", "active"))
+          end)
+        end)
+        |> Overview.verdict(Fixtures.now())
+
+      assert %{level: :waiting, headline: "3 jobs waiting"} = queue
+      assert "Slower than any recent run: org/web-app" in queue.details
     end
 
     defp held_lock(alive) do
