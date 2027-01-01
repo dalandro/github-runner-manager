@@ -9,6 +9,8 @@ defmodule Dashboard.RuntimeConfigTest do
       "GRM_DASHBOARD_SOURCE" => source,
       "GRM_STATUS_COMMAND" => "/invented/grm-status",
       "GRM_GITHUB_TOKEN_FILE" => @token_file,
+      # Unset: the caller's own endpoint must not reach the test.
+      "GRM_GITHUB_API_URL" => nil,
       "GRM_GITHUB_RUNNERS" => "one garden/fern 1 self-hosted\ntwo garden/moss 1 gpu\n"
     }
 
