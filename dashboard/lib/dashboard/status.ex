@@ -271,7 +271,8 @@ defmodule Dashboard.Status do
       # Older hosts do not report these.
       disk_available_mb:
         host |> Map.put_new("disk_available_mb", nil) |> optional_integer!("disk_available_mb"),
-      disk_configured: host |> Map.put_new("disk_configured", false) |> boolean!("disk_configured")
+      disk_configured:
+        host |> Map.put_new("disk_configured", false) |> boolean!("disk_configured")
     }
   end
 
