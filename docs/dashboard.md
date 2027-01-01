@@ -200,7 +200,8 @@ follow the system setting; the header button overrides it.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
   the maximum wait. Under the bar, only jobs that no row in the runners card
-  shows, such as a wrapper run by hand. **Queue** lists jobs asking for their units back after
+  shows, such as a wrapper run by hand, or the older of a process's two tickets.
+  **Queue** lists jobs asking for their units back after
   the device first, then the others, each by ticket, with the job's name and
   pull request or branch, and wait times. Repositories in `slots/first`
   ([job slots](job-slots.md)) go in earlier than their place shows.

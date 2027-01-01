@@ -30,14 +30,18 @@ defmodule Dashboard.Overview do
     * `:running` - a job is running (holding units, or outside the slot gate)
   """
   @spec runners(Status.t()) :: [runner_row()]
-  def runners(%Status{runners: runners, slots: %Slots{records: records}}) do
-    by_holder = Map.new(records, &{&1.holder_pid, &1})
+  def runners(%Status{runners: runners, slots: slots}) do
+    by_holder = records_by_holder(slots)
 
     Enum.map(runners, fn runner ->
       record = runner.worker_pid && Map.get(by_holder, runner.worker_pid)
       %{runner: runner, activity: activity(runner, record), record: record}
     end)
   end
+
+  # One record per process. A process can hold two tickets (it parked, then
+  # acquired again): its row shows the newer one.
+  defp records_by_holder(%Slots{} = slots), do: slots |> jobs() |> Map.new(&{&1.holder_pid, &1})
 
   defp activity(%Runner{unit_state: state}, _record) when state != "active", do: :down
   defp activity(%Runner{worker_pid: nil}, _record), do: :idle
@@ -71,6 +75,13 @@ defmodule Dashboard.Overview do
   def unlisted_workers(%Status{runners: runners, workers: workers}) do
     listed = MapSet.new(runners, & &1.worker_pid)
     Enum.reject(workers, &MapSet.member?(listed, &1.pid))
+  end
+
+  @doc "The unlisted workers with their slot records, as the page lists them."
+  @spec unlisted_rows(Status.t()) :: [%{worker: Worker.t(), record: SlotRecord.t() | nil}]
+  def unlisted_rows(%Status{slots: slots} = status) do
+    by_holder = records_by_holder(slots)
+    Enum.map(unlisted_workers(status), &%{worker: &1, record: Map.get(by_holder, &1.pid)})
   end
 
   @doc "Whether any runner, unlisted worker or slot record represents work."
@@ -255,13 +266,17 @@ defmodule Dashboard.Overview do
     do: Enum.find(runners, &(&1.worker_pid == pid))
 
   @doc """
-  The records among `records` that no row in the runners card shows: their
-  process is neither a configured runner's worker nor an unlisted one.
+  The records among `records` that no row in the runners card shows. Compared by
+  ticket, not by process: a process with two tickets has a row for one of them.
   """
   @spec without_runner_row([SlotRecord.t()], Status.t()) :: [SlotRecord.t()]
-  def without_runner_row(records, %Status{runners: runners, workers: workers}) do
-    shown = MapSet.new(Enum.map(runners, & &1.worker_pid) ++ Enum.map(workers, & &1.pid))
-    Enum.reject(records, &MapSet.member?(shown, &1.holder_pid))
+  def without_runner_row(records, %Status{} = status) do
+    shown =
+      for %{record: %SlotRecord{ticket: ticket}} <- runners(status) ++ unlisted_rows(status),
+          into: MapSet.new(),
+          do: ticket
+
+    Enum.reject(records, &MapSet.member?(shown, &1.ticket))
   end
 
   @doc "Seconds since an epoch time, never negative; `nil` when the time is unknown."

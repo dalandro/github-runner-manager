@@ -318,8 +318,7 @@ defmodule DashboardWeb.StatusComponents do
       assigns
       |> assign(:listed, groups.listed)
       |> assign(:idle, groups.idle)
-      |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
-      |> assign(:by_holder, Map.new(assigns.status.slots.records, &{&1.holder_pid, &1}))
+      |> assign(:unlisted, Overview.unlisted_rows(assigns.status))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
     ~H"""
@@ -374,8 +373,11 @@ defmodule DashboardWeb.StatusComponents do
           matches.
         </p>
         <ul class="rows">
-          <li :for={worker <- @unlisted} class="row" id={"worker-#{worker.pid}"}>
-            <% record = @by_holder[worker.pid] %>
+          <li
+            :for={%{worker: worker, record: record} <- @unlisted}
+            class="row"
+            id={"worker-#{worker.pid}"}
+          >
             <div class="row-main">
               <p class="row-title">
                 <.job_link :if={record} record={record}>
@@ -478,7 +480,7 @@ defmodule DashboardWeb.StatusComponents do
       </p>
 
       <p :if={@holders == []} class="empty">No job holds units.</p>
-      <h3 :if={@listed != []}>Not on a runner above</h3>
+      <h3 :if={@listed != []}>Not in a runner's row</h3>
       <ul :if={@listed != []} class="rows rows-tight">
         <li :for={{record, index} <- @listed} class="row">
           <div class="row-main">
