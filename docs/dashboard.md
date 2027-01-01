@@ -199,7 +199,8 @@ follow the system setting; the header button overrides it.
   match runners through their worker process id.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
-  the maximum wait. Under the bar, only jobs that no row in the runners card
+  the maximum wait. A line under the bar says what its fills mean when two or
+  more jobs share it. Below that, only jobs that no row in the runners card
   shows, such as a wrapper run by hand, or the older of a process's two tickets.
   **Queue** lists jobs asking for their units back after
   the device first, then the others, each by ticket, with the job's name and

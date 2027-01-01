@@ -475,6 +475,10 @@ defmodule DashboardWeb.StatusComponents do
         <span :for={cell <- pool_cells(@holders, @pool)} class={["cell", "cell-#{cell}"]}></span>
       </div>
 
+      <p :if={length(@holders) > 1} class="muted pool-key">
+        Solid and striped tell neighbouring jobs apart. Dashed is free.
+      </p>
+
       <p :if={@pool.overcommitted} class="notice notice-warn">
         <.icon name={:attention} />
         <span>

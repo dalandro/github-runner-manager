@@ -241,6 +241,7 @@ defmodule DashboardWeb.StatusLiveTest do
       {:ok, view, _html} = live(conn, ~p"/")
 
       assert has_element?(view, "#slots .pool[aria-label^='5 of 6 units in use']")
+      assert has_element?(view, "#slots .pool + .pool-key", "Solid and striped")
       refute has_element?(view, "#slots .row")
       refute has_element?(view, "#slots", "No job holds units")
 
