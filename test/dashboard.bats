@@ -15,6 +15,7 @@ printf 'PORT=%s PHX_SERVER=%s MIX_ENV=%s\n' "$PORT" "$PHX_SERVER" "$MIX_ENV"
 printf 'source=%s command=%s\n' "$GRM_DASHBOARD_SOURCE" "$GRM_STATUS_COMMAND"
 printf 'allowed_hosts=[%s]\n' "$GRM_DASHBOARD_ALLOWED_HOSTS"
 printf 'viewers=[%s]\n' "$GRM_DASHBOARD_VIEWERS"
+printf 'github=[%s] [%s] [%s]\n' "${GRM_GITHUB_TOKEN_FILE:-}" "${GRM_GITHUB_API_URL:-}" "${GRM_GITHUB_RUNNERS:-}"
 SCRIPT
   chmod +x "$BATS_TEST_TMPDIR/stubs/mix"
   export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
@@ -45,6 +46,20 @@ SCRIPT
   GRM_STATUS_COMMAND='' run "$GRM_ROOT/bin/grm-dashboard"
   [ "$status" -eq 0 ]
   [[ $output == *'source=command command='*'/bin/grm-status'* ]]
+}
+
+@test "dashboard asks GitHub only with a token file, and passes on its path and the runners" {
+  setup_dashboard
+  run "$GRM_ROOT/bin/grm-dashboard"
+  [[ $output == *'github=[] [] []'* ]]
+
+  printf '%s\n' 'GRM_GITHUB_TOKEN_FILE=/invented/token' \
+    'GRM_RUNNERS=("one garden/fern 1 self-hosted" "two garden/moss 2 self-hosted,gpu")' > "$BATS_TEST_TMPDIR/config.env"
+  GRM_CONFIG="$BATS_TEST_TMPDIR/config.env" run "$GRM_ROOT/bin/grm-dashboard"
+  [ "$status" -eq 0 ]
+  [[ $output == *$'github=[/invented/token] [https://api.github.com] [one garden/fern 1 self-hosted\ntwo garden/moss 2 self-hosted,gpu]'* ]]
+  GRM_CONFIG="$BATS_TEST_TMPDIR/config.env" run "$GRM_ROOT/bin/grm-dashboard" --demo
+  [[ $output == *'github=[] [] []'* ]]
 }
 
 @test "dashboard says when it runs on defaults for want of a config file" {

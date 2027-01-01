@@ -1,0 +1,67 @@
+defmodule Dashboard.GitHubWaitingTest do
+  use ExUnit.Case, async: true
+
+  alias Dashboard.GitHubWaiting
+
+  @runners ["first garden/fern 1 self-hosted,linux", "second Garden/Fern 1 self-hosted,gpu"]
+  @implied ["self-hosted", "linux", "x64"]
+
+  describe "count/3" do
+    test "counts queued jobs once when one runner has all their labels" do
+      jobs = [
+        job(41, "queued", ["SELF-HOSTED", "gpu"]),
+        job(42, "queued", ["self-hosted", "gpu", "emulator"]),
+        job(43, "queued", ["ubuntu-latest"]),
+        job(44, "in_progress", ["self-hosted"]),
+        job(45, "queued", ["self-hosted", "X64"])
+      ]
+
+      # The run is listed twice: it moved from queued to in progress meanwhile.
+      get = fn
+        "/repos/garden/fern/actions/runs/17/jobs?per_page=100&page=1" ->
+          page("jobs", jobs)
+
+        "/repos/garden/fern/actions/runs?per_page=100&page=1&status=" <> _status ->
+          page("workflow_runs", [%{"id" => 17}])
+      end
+
+      assert {:ok, %{waiting: 2, requests: 3}} = GitHubWaiting.count(@runners, @implied, get)
+    end
+
+    test "a failed request or a list over one page is never an empty queue" do
+      failing = fn _path -> {:error, :unreachable} end
+      assert {:error, :unreachable} = GitHubWaiting.count(@runners, @implied, failing)
+
+      partial = fn _path -> {:ok, %{"workflow_runs" => [], "total_count" => 12}} end
+      assert {:error, :incomplete} = GitHubWaiting.count(@runners, @implied, partial)
+
+      other = fn _path -> {:ok, %{"message" => "hello"}} end
+      assert {:error, :bad_reply} = GitHubWaiting.count(@runners, @implied, other)
+    end
+
+    test "stops before asking for more runs than its budget" do
+      get = fn "/repos/garden/fern/actions/runs?" <> query ->
+        offset = if query =~ "in_progress", do: 100, else: 0
+        page("workflow_runs", for(id <- 1..100, do: %{"id" => offset + id}))
+      end
+
+      assert {:error, :too_many_runs} = GitHubWaiting.count(@runners, @implied, get)
+    end
+
+    test "a runner line without owner/repository is an error, not a request" do
+      get = fn path -> flunk("asked for #{path}") end
+      assert {:error, {:bad_runner, _line}} = GitHubWaiting.count(["x fern 1"], @implied, get)
+    end
+  end
+
+  test "current/2 stops trusting a count after ten minutes" do
+    assert GitHubWaiting.current({:ok, 5, 1_000}, 1_600) == 5
+    assert GitHubWaiting.current({:ok, 5, 1_000}, 1_601) == :unavailable
+    assert GitHubWaiting.current(:unavailable, 1_000) == :unavailable
+    assert GitHubWaiting.current(nil, 1_000) == nil
+  end
+
+  defp job(id, status, labels), do: %{"id" => id, "status" => status, "labels" => labels}
+
+  defp page(key, entries), do: {:ok, %{key => entries, "total_count" => length(entries)}}
+end

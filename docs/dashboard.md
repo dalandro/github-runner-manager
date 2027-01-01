@@ -34,6 +34,56 @@ bin/grm-status --watch   # the text view, repeated every 2 seconds
 bin/grm-status --json    # the document the dashboard reads
 ```
 
+## Counting jobs GitHub is holding
+
+Off unless switched on. `grm-status` sees a job only once a runner has taken it,
+so with every runner busy the page can say "0 waiting" while jobs queue on
+GitHub. With a read-only token the dashboard asks GitHub too, and the capacity
+strip reads `5 waiting`, `0 here · 5 on GitHub`.
+
+To switch it on:
+
+1. On GitHub: *Settings*, *Developer settings*, *Personal access tokens*,
+   *Fine-grained tokens*, *Generate new token*. Pick the owner of the
+   repositories, *Only select repositories* and the ones in `GRM_RUNNERS`, and
+   one repository permission: **Actions: Read-only** (GitHub adds *Metadata:
+   Read-only* itself). Give it an expiry date.
+2. Save it as one line in a file only this account can read:
+
+   ```bash
+   mkdir -p ~/.config/grm
+   (umask 077; cat > ~/.config/grm/github-token)   # paste, Enter, Ctrl-D
+   ```
+
+3. In `config.env`: `GRM_GITHUB_TOKEN_FILE="$HOME/.config/grm/github-token"`, then
+   restart the dashboard.
+
+- **What counts**: queued jobs in the repositories in `GRM_RUNNERS` whose labels
+  one of those runners all has. The labels come from `GRM_RUNNERS`, plus the
+  ones GitHub gives every runner (`self-hosted`, `linux`, the architecture), so
+  list a runner's own labels there or its jobs are missed. A job that has
+  reached this host is no longer queued on GitHub: none is counted twice.
+- **When GitHub can't be asked** (an error, a rate limit, a refused token, or an
+  answer over ten minutes old) the strip says so instead of showing 0. The
+  reason is in the dashboard's log, never the token.
+- **How often**: every two minutes, in the background; no page waits for it. One
+  count is two requests per repository and one per active run. 13 repositories
+  with nothing running take 26 requests, 780 an hour; GitHub allows 5,000 an
+  hour. The wait grows with the size of a count, so a working count stays
+  under 2,000 an hour. After a failure the wait doubles, up to 15 minutes, or
+  until a rate limit ends.
+- **Limits**: a fine-grained token covers one owner. With runners for several
+  owners GitHub refuses the others, and the strip says it couldn't be asked. A
+  repository with over 100 queued or running
+  runs, or a run with over 100 jobs, reads as "couldn't be asked". The relay
+  page and `grm-status` do not have the count.
+- **The token's reach**: it can read runs and logs of the chosen repositories and
+  change nothing. While runners and the dashboard share an account, every job
+  on this host can read the file ([separate
+  accounts](runner-units.md#separate-accounts)). Leave this off if a job you do
+  not trust can run here.
+- GitHub Enterprise Server: `GRM_GITHUB_API_URL="https://<host>/api/v3"`.
+
 ## Security
 
 Without a viewer list the dashboard asks no login, so it must stay local; with
@@ -79,6 +129,9 @@ one, served to a private network, only listed viewers see it, from anywhere.
 - A content security policy allows scripts and styles from the dashboard itself
   only, with no inline code. Values from the status document are escaped by the
   templates.
+- It makes no requests to other machines unless `GRM_GITHUB_TOKEN_FILE` is set.
+  Then it sends GET requests to GitHub's API only, over checked TLS, and follows
+  no redirect; the token is in no page, log or command line.
 - It is read-only. `grm-status --json` creates no state, never probes the device
   lock, and never signals a process; the dashboard only runs that command.
 
@@ -113,10 +166,11 @@ version it does not know instead of guessing.
 | `Dashboard.Overview` | Pure functions for everything derived: runner activity, pool use, queue order, waits, lock condition, load gate, formatting. `now` is always an argument. |
 | `Dashboard.Snapshot` | The latest reading plus whether reading currently fails, and since when. |
 | `Dashboard.Poller` | The one long-lived process: owns the timer, the last good reading and the failure count. |
+| `Dashboard.GitHubWaiting` | Counts the jobs GitHub is holding. Its `Client` makes the requests; its `Poller`, started only with a token file, owns the timer and the last count. |
 | `DashboardWeb.StatusLive` | Subscribes to the poller's topic; renders function components from `StatusComponents`. |
 
 Supervision is `rest_for_one` in dependency order: PubSub, a task supervisor,
-the poller, the endpoint. Each read runs as a supervised task, so a slow or
+the poller, the GitHub poller when switched on, the endpoint. Each read runs as a supervised task, so a slow or
 crashing status command neither blocks page loads nor takes the poller down.
 
 **Refresh.** The poller reads every 2 seconds (`GRM_DASHBOARD_INTERVAL_MS`) and
@@ -181,7 +235,7 @@ follow the system setting; the header button overrides it.
 
 - **Verdict**, first: red *attention* for down runners, no configured runners,
   jobs on unlisted runners, a stale lock or an unclaimed lock, in that order.
-  Otherwise amber *waiting* for jobs queued or parked; otherwise green *all
+  Otherwise amber *waiting* for jobs queued, parked or held by GitHub; otherwise green *all
   clear*, with the running count or "nothing running, nothing waiting".
   Details show slot waits, device waits, running jobs and any held heavy steps.
   A failed read replaces the verdict with the stale message.
@@ -360,4 +414,5 @@ are skipped where Elixir is absent.
 The dashboard has been exercised with demo data, with stubbed status commands,
 and against `grm-status --json` under the bats suite's stubs. It has not been
 run against a host with real runners, real systemd units or a real device lock,
-nor for days at a time.
+nor for days at a time. The GitHub count has been tested against a stand-in
+server only, never with a real token.

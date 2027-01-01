@@ -3,6 +3,8 @@ defmodule Dashboard.Application do
 
   use Application
 
+  alias Dashboard.GitHubWaiting
+
   @impl true
   def start(_type, _args) do
     # A mistyped host name or viewer, or an extra host with no viewer list,
@@ -16,7 +18,7 @@ defmodule Dashboard.Application do
       [
         {Phoenix.PubSub, name: Dashboard.PubSub},
         {Task.Supervisor, name: Dashboard.TaskSupervisor}
-      ] ++ inbox() ++ poller() ++ [DashboardWeb.Endpoint]
+      ] ++ inbox() ++ poller() ++ github_waiting() ++ [DashboardWeb.Endpoint]
 
     # rest_for_one: the poller broadcasts through PubSub and reads through the
     # task supervisor (and in relay mode from the inbox), and pages ask the
@@ -40,6 +42,14 @@ defmodule Dashboard.Application do
       [{Dashboard.Poller, Application.fetch_env!(:dashboard, Dashboard.Poller)}]
     else
       []
+    end
+  end
+
+  # Off unless the operator gave a token file (config/runtime.exs).
+  defp github_waiting do
+    case Application.get_env(:dashboard, :github_waiting) do
+      nil -> []
+      settings -> [{GitHubWaiting.Poller, GitHubWaiting.Poller.options(settings)}]
     end
   end
 

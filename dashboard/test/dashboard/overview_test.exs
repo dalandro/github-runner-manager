@@ -268,6 +268,22 @@ defmodule Dashboard.OverviewTest do
                Overview.verdict(Fixtures.idle_status(), Fixtures.now())
     end
 
+    test "jobs GitHub is holding are waiting too" do
+      idle = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), 5)
+      assert %{level: :waiting, headline: "5 jobs waiting"} = idle
+      assert "5 jobs on GitHub waiting for a runner" in idle.details
+
+      none = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), 0)
+      assert none.headline == "All clear: nothing running, nothing waiting"
+    end
+
+    test "without GitHub's answer, only this host is called clear" do
+      verdict = Overview.verdict(Fixtures.idle_status(), Fixtures.now(), :unavailable)
+
+      assert verdict.headline == "All clear here: nothing running, nothing waiting"
+      assert "GitHub couldn't be asked, so jobs it is holding are not counted" in verdict.details
+    end
+
     test "running jobs with nobody waiting are all clear, with the free units" do
       verdict = Overview.verdict(running_status(& &1), Fixtures.now())
 

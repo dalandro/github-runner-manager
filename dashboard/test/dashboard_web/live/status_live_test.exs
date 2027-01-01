@@ -317,6 +317,27 @@ defmodule DashboardWeb.StatusLiveTest do
       assert has_element?(view, "#job-43", "slot units: 2 of 2 in the queue")
     end
 
+    test "waiting adds GitHub's count once there is one, and never a 0 it did not get", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/")
+      refute has_element?(view, "#strip-waiting", "GitHub")
+
+      say = &Phoenix.PubSub.broadcast(Dashboard.PubSub, Poller.topic(), {:github_waiting, &1})
+      now = System.system_time(:second)
+
+      say.({:ok, 5, now})
+      assert has_element?(view, "#strip-waiting", "8 waiting")
+      assert has_element?(view, "#strip-waiting", "3 here · 5 on GitHub")
+
+      for reading <- [:unavailable, {:ok, 5, now - 3_600}] do
+        say.(reading)
+        assert has_element?(view, "#strip-waiting", "3 waiting here")
+        assert has_element?(view, "#strip-waiting", "GitHub couldn't be asked")
+        refute has_element?(view, "#strip-waiting", "on GitHub")
+      end
+    end
+
     test "updates when the poller publishes a new picture", %{conn: conn, snapshot: snapshot} do
       {:ok, view, _html} = live(conn, ~p"/")
 

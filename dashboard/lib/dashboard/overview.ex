@@ -8,7 +8,7 @@ defmodule Dashboard.Overview do
   seconds), so every derived value can be tested with plain data.
   """
 
-  alias Dashboard.Status
+  alias Dashboard.{GitHubWaiting, Status}
   alias Dashboard.Status.{DeviceLock, Host, Runner, SlotRecord, Slots, Worker}
 
   @type activity :: :running | :queued | :parked | :idle | :down
@@ -80,17 +80,22 @@ defmodule Dashboard.Overview do
       unlisted_workers(status) != [] or status.slots.records != []
   end
 
-  @doc "The host verdict, with problems before waiting work and running work."
-  @spec verdict(Status.t(), non_neg_integer()) :: %{
+  @doc """
+  The host verdict, with problems before waiting work and running work.
+  `on_github` is how many jobs GitHub is holding for this host's runners.
+  """
+  @spec verdict(Status.t(), non_neg_integer(), GitHubWaiting.current()) :: %{
           level: :clear | :waiting | :attention,
           headline: String.t(),
           details: [String.t()]
         }
-  def verdict(%Status{} = status, now) do
+  def verdict(%Status{} = status, now, on_github \\ nil) do
     down = status |> runners() |> Enum.filter(&(&1.activity == :down))
     unlisted = length(unlisted_workers(status))
     queued = length(queue(status.slots))
     parked = length(parked(status.slots))
+    held_by_github = if is_integer(on_github), do: on_github, else: 0
+    waiting = queued + parked + held_by_github
     running = running_jobs(status)
     pool = utilisation(status.slots)
     lock = lock_condition(status.device_lock)
@@ -124,6 +129,12 @@ defmodule Dashboard.Overview do
             "#{counted(parked, "job")} waiting for the device" <>
               lock_holder_detail(status.device_lock)
         ),
+        if(held_by_github > 0,
+          do: "#{counted(held_by_github, "job")} on GitHub waiting for a runner"
+        ),
+        if(on_github == :unavailable,
+          do: "GitHub couldn't be asked, so jobs it is holding are not counted"
+        ),
         if(running > 0,
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
@@ -131,12 +142,15 @@ defmodule Dashboard.Overview do
       ]
       |> Enum.reject(&is_nil/1)
 
+    # Without GitHub's answer, only this host is known to be clear.
+    clear = if on_github in [:asking, :unavailable], do: "All clear here", else: "All clear"
+
     {level, headline} =
       cond do
         problems != [] -> {:attention, Enum.join(problems, " · ")}
-        queued + parked > 0 -> {:waiting, "#{counted(queued + parked, "job")} waiting"}
-        running > 0 -> {:clear, "All clear: #{counted(running, "job")} running"}
-        true -> {:clear, "All clear: nothing running, nothing waiting"}
+        waiting > 0 -> {:waiting, "#{counted(waiting, "job")} waiting"}
+        running > 0 -> {:clear, "#{clear}: #{counted(running, "job")} running"}
+        true -> {:clear, "#{clear}: nothing running, nothing waiting"}
       end
 
     %{level: level, headline: headline, details: details}

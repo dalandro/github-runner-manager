@@ -1,0 +1,84 @@
+defmodule Dashboard.GitHubWaiting.PollerTest do
+  # Not async: readings go out on the one status topic.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Dashboard.GitHubWaiting.Poller
+
+  @settings %{interval: 120_000, max_backoff: 900_000}
+
+  setup do
+    Dashboard.subscribe()
+    :ok
+  end
+
+  defp start(count, options \\ []),
+    do: start_supervised!({Poller, [count: count, name: :github_test] ++ options})
+
+  test "publishes each count, and a failure replaces it" do
+    {:ok, answers} =
+      Agent.start_link(fn -> [{:ok, %{waiting: 5, requests: 3}}, {:error, :unreachable}] end)
+
+    count = fn ->
+      Agent.get_and_update(answers, fn [next | rest] -> {next, rest ++ [next]} end)
+    end
+
+    log =
+      capture_log(fn ->
+        server = start(count)
+        assert_receive {:github_waiting, {:ok, 5, _at}}
+        # The next count is two minutes away; ask for it at once.
+        send(server, :count)
+        assert_receive {:github_waiting, :unavailable}
+        assert Poller.reading(server) == :unavailable
+      end)
+
+    assert log =~ "GitHub not asked: unreachable"
+  end
+
+  test "a count past its deadline, or one that crashes, is a failure; asking never waits" do
+    capture_log(fn ->
+      server = start(fn -> Process.sleep(:infinity) end, deadline: 50)
+      assert Poller.reading(server) == :asking
+      assert_receive {:github_waiting, :unavailable}
+      stop_supervised!(Poller)
+
+      start(fn -> raise "broken" end)
+      assert_receive {:github_waiting, :unavailable}
+    end)
+  end
+
+  test "switched off, there is no reading" do
+    assert Poller.reading(:no_such_poller) == nil
+  end
+
+  describe "delay/4" do
+    test "stays at two minutes, and below 2,000 requests an hour when a count takes many" do
+      assert Poller.delay(@settings, {:ok, %{requests: 26}}, 0, 0) == 120_000
+      assert Poller.delay(@settings, {:ok, %{requests: 150}}, 0, 0) == 270_000
+    end
+
+    test "failures double it up to fifteen minutes" do
+      assert Poller.delay(@settings, {:error, :unreachable}, 1, 0) == 240_000
+      assert Poller.delay(@settings, {:error, :unreachable}, 9, 0) == 900_000
+    end
+
+    test "waits out a rate limit, for an hour at most" do
+      assert Poller.delay(@settings, {:error, {:rate_limited, 1_800}}, 1, 0) == 1_801_000
+      assert Poller.delay(@settings, {:error, {:rate_limited, 99_999}}, 1, 0) == 3_600_000
+      assert Poller.delay(@settings, {:error, {:rate_limited, nil}}, 1, 0) == 240_000
+    end
+  end
+
+  test "the settings become a count that fails without a token, naming no secret" do
+    options =
+      Poller.options(
+        api_url: "http://127.0.0.1:1",
+        token_file: "/nonexistent/token",
+        runners: ["first garden/fern 1 self-hosted"]
+      )
+
+    assert {:error, :no_token} = options[:count].()
+  end
+end

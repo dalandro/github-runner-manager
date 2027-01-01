@@ -78,6 +78,7 @@ defmodule DashboardWeb.StatusComponents do
 
   attr :snapshot, Snapshot, required: true
   attr :now, :integer, required: true
+  attr :on_github, :any, default: nil, doc: "a `GitHubWaiting.current/2` value"
 
   def verdict_banner(assigns) do
     verdict =
@@ -91,7 +92,7 @@ defmodule DashboardWeb.StatusComponents do
           ]
         }
       else
-        Overview.verdict(assigns.snapshot.status, assigns.now)
+        Overview.verdict(assigns.snapshot.status, assigns.now, assigns.on_github)
       end
 
     assigns = assign(assigns, :verdict, verdict)
@@ -193,6 +194,7 @@ defmodule DashboardWeb.StatusComponents do
 
   attr :status, Status, required: true
   attr :now, :integer, required: true
+  attr :on_github, :any, default: nil, doc: "a `GitHubWaiting.current/2` value"
 
   def capacity_strip(assigns) do
     assigns =
@@ -203,6 +205,7 @@ defmodule DashboardWeb.StatusComponents do
       |> assign(:queued, length(Overview.queue(assigns.status.slots)))
       |> assign(:parked, length(Overview.parked(assigns.status.slots)))
       |> assign(:longest, Overview.longest_wait(assigns.status.slots, assigns.now))
+      |> then(&assign(&1, :waiting, &1.queued + &1.parked + on_github_count(&1.on_github)))
 
     ~H"""
     <section id="strip" class="strip" aria-label="Capacity">
@@ -230,20 +233,30 @@ defmodule DashboardWeb.StatusComponents do
       <.strip_cell
         label="Waiting"
         id="strip-waiting"
-        tone={if @queued + @parked > 0, do: :warn, else: :plain}
+        tone={if @waiting > 0 or @on_github == :unavailable, do: :warn, else: :plain}
       >
-        <:value>{@queued + @parked} waiting</:value>
-        <:detail>
-          <span :if={@queued + @parked == 0}>nobody is held back</span>
+        <:value>
+          {@waiting} waiting{if @on_github in [:asking, :unavailable], do: " here"}
+        </:value>
+        <:detail :if={@on_github == nil}>
+          <span :if={@waiting == 0}>nobody is held back</span>
           <span :if={@queued > 0}>{@queued} for slots</span>
           <span :if={@queued > 0 and @parked > 0}> · </span>
           <span :if={@parked > 0}>{@parked} for the device</span>
           <span :if={@longest != nil}> · longest {Overview.format_duration(@longest)}</span>
         </:detail>
+        <:detail :if={is_integer(@on_github)}>
+          {@queued + @parked} here · {@on_github} on GitHub
+        </:detail>
+        <:detail :if={@on_github == :asking}>asking GitHub…</:detail>
+        <:detail :if={@on_github == :unavailable}>GitHub couldn't be asked</:detail>
       </.strip_cell>
     </section>
     """
   end
+
+  defp on_github_count(count) when is_integer(count), do: count
+  defp on_github_count(_off_or_unknown), do: 0
 
   attr :label, :string, required: true
   attr :id, :string, required: true

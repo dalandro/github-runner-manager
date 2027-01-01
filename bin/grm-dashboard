@@ -54,6 +54,14 @@ dashboard=${GRM_DASHBOARD_DIR:-$GRM_ROOT/dashboard}
 export PORT=$port PHX_SERVER=true MIX_ENV=prod
 export GRM_STATUS_COMMAND=${GRM_STATUS_COMMAND:-$GRM_ROOT/bin/grm-status} GRM_DASHBOARD_SOURCE=command
 export GRM_DASHBOARD_ALLOWED_HOSTS=$allowed_hosts GRM_DASHBOARD_VIEWERS=$viewers
+# Asking GitHub for the jobs it is holding is off without a token file
+# (docs/dashboard.md). Only the path is passed on, never the token.
+if ((demo || relay)); then
+  unset GRM_GITHUB_TOKEN_FILE
+elif [[ -n ${GRM_GITHUB_TOKEN_FILE:-} ]]; then
+  GRM_GITHUB_RUNNERS=$(printf '%s\n' "${GRM_RUNNERS[@]}")
+  export GRM_GITHUB_TOKEN_FILE GRM_GITHUB_RUNNERS GRM_GITHUB_API_URL=${GRM_GITHUB_API_URL:-https://api.github.com}
+fi
 if ((demo)); then GRM_DASHBOARD_SOURCE=demo; fi
 if ((relay)); then GRM_DASHBOARD_SOURCE=relay; fi
 # -e, not -f: GRM_CONFIG=/dev/null is a deliberate "no config", not a missing one.

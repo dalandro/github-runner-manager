@@ -2,7 +2,7 @@
 
 `grm-status --json` prints one JSON document describing everything the gates
 know right now. It is the only seam between the Bash tools and any other view:
-the [dashboard](dashboard.md) reads this document and nothing else. The command
+the [dashboard](dashboard.md) reads this document and, only when told to, [GitHub](dashboard.md#counting-jobs-github-is-holding). The command
 is read-only: it creates no state, takes the slot state lock only as long as a
 read needs, never probes the device lock with flock, and never signals a
 process, whatever the watchdog's kill setting.

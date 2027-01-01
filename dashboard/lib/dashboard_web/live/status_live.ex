@@ -1,11 +1,11 @@
 defmodule DashboardWeb.StatusLive do
   @moduledoc """
   The status board leads with a verdict and capacity strip, then active cards
-  and a compact quiet group. It holds two assigns that change: the latest
+  and a compact quiet group. It holds three assigns that change: the latest
   `Dashboard.Snapshot`, updated by snapshot and read-time PubSub messages,
-  and `now`, a one-second clock so waits and hold times count up between readings.
+  the latest `Dashboard.GitHubWaiting` reading (`nil` when switched off), and `now`, a one-second clock so waits and hold times count up between readings.
 
-  Everything shown is derived from those two in `Dashboard.Overview` and
+  Everything shown is derived from those in `Dashboard.Overview` and
   `Dashboard.JobDetails`; the page keeps no state of its own and handles no
   events from the browser. A job's detail view is rendered with the board and
   opened by the browser itself (a popover), so opening one sends nothing.
@@ -20,7 +20,7 @@ defmodule DashboardWeb.StatusLive do
 
   on_mount {DashboardWeb.ViewerAuth, :require_viewer}
 
-  alias Dashboard.{Overview, Relay, Snapshot}
+  alias Dashboard.{GitHubWaiting, Overview, Relay, Snapshot}
   alias Dashboard.Relay.OpenPages
 
   @tick_ms 1_000
@@ -41,6 +41,7 @@ defmodule DashboardWeb.StatusLive do
      |> assign(:page_title, "Runner host")
      |> assign(:now, System.system_time(:second))
      |> assign(:snapshot, snapshot)
+     |> assign(:github, Dashboard.github_waiting())
      |> assign(:cadence, cadence(snapshot))}
   end
 
@@ -62,12 +63,18 @@ defmodule DashboardWeb.StatusLive do
     {:noreply, assign(socket, :snapshot, %{socket.assigns.snapshot | fetched_at: at})}
   end
 
+  def handle_info({:github_waiting, reading}, socket) do
+    {:noreply, assign(socket, :github, reading)}
+  end
+
   def handle_info(:tick, socket) do
     {:noreply, assign(socket, :now, System.system_time(:second))}
   end
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :on_github, GitHubWaiting.current(assigns.github, assigns.now))
+
     ~H"""
     <div class="page">
       <.page_header snapshot={@snapshot} now={@now} />
@@ -81,8 +88,8 @@ defmodule DashboardWeb.StatusLive do
       </div>
 
       <main :if={@snapshot.status} id="overview">
-        <.verdict_banner snapshot={@snapshot} now={@now} />
-        <.capacity_strip status={@snapshot.status} now={@now} />
+        <.verdict_banner snapshot={@snapshot} now={@now} on_github={@on_github} />
+        <.capacity_strip status={@snapshot.status} now={@now} on_github={@on_github} />
 
         <div class="columns">
           <div class="column">
@@ -130,6 +137,7 @@ defmodule DashboardWeb.StatusLive do
         <p :if={!@snapshot.relay}>
           Read-only view of <code>grm-status --json</code>. Listens on this machine only: never
           expose this port; look from elsewhere through an SSH tunnel or a private-network proxy.
+          <span :if={@github}>The count of jobs on GitHub comes from GitHub itself.</span>
         </p>
         <p :if={@snapshot.relay} id="relay-footer">
           Read-only view of the <code>grm-status --json</code>
