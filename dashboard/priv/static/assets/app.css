@@ -950,6 +950,10 @@ code {
   .strip-detail {
     font-size: 0.85rem;
   }
+
+  .meters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 860px) {
