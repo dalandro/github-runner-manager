@@ -96,6 +96,36 @@ defmodule Dashboard.OverviewTest do
     end
   end
 
+  describe "without_runner_row/2" do
+    test "keeps the older ticket of a runner whose row shows a newer one" do
+      status =
+        Fixtures.status(fn document ->
+          update_in(document, ["slots", "records"], fn records ->
+            parked = Enum.find(records, &(&1["ticket"] == 40))
+            records ++ [%{parked | "ticket" => 44, "kind" => "queued"}]
+          end)
+        end)
+
+      assert %{record: %{ticket: 44}} =
+               status |> Overview.runners() |> Enum.find(&(&1.runner.name == "tablet-app"))
+
+      assert [%{ticket: 40}] =
+               status.slots |> Overview.parked() |> Overview.without_runner_row(status)
+    end
+
+    test "drops a job that an unlisted worker's row shows" do
+      status =
+        Fixtures.status(fn document ->
+          Map.update!(document, "runners", fn runners ->
+            Enum.reject(runners, &(&1["name"] == "tablet-app"))
+          end)
+        end)
+
+      assert [%{record: %{ticket: 40}}] = Overview.unlisted_rows(status)
+      assert status.slots |> Overview.parked() |> Overview.without_runner_row(status) == []
+    end
+  end
+
   describe "utilisation/1" do
     test "reports used, free and percent" do
       assert Overview.utilisation(%Slots{capacity: 6, used: 5, max_wait_seconds: 1, records: []}) ==

@@ -319,8 +319,7 @@ defmodule DashboardWeb.StatusComponents do
       assigns
       |> assign(:listed, groups.listed)
       |> assign(:idle, groups.idle)
-      |> assign(:unlisted, Overview.unlisted_workers(assigns.status))
-      |> assign(:by_holder, Map.new(assigns.status.slots.records, &{&1.holder_pid, &1}))
+      |> assign(:unlisted, Overview.unlisted_rows(assigns.status))
       |> assign(:device_repository, device_repository(assigns.status.device_lock))
 
     ~H"""
@@ -370,13 +369,16 @@ defmodule DashboardWeb.StatusComponents do
       </ul>
       <div :if={@unlisted != []} id="unlisted-workers">
         <p>
-          {length(@unlisted)} {plural(length(@unlisted), "job")} running that no runner in
+          {length(@unlisted)} {plural(length(@unlisted), "job")} that no runner in
           <code>GRM_RUNNERS</code>
           matches.
         </p>
         <ul class="rows">
-          <li :for={worker <- @unlisted} class="row" id={"worker-#{worker.pid}"}>
-            <% record = @by_holder[worker.pid] %>
+          <li
+            :for={%{worker: worker, record: record, activity: activity} <- @unlisted}
+            class="row"
+            id={"worker-#{worker.pid}"}
+          >
             <div class="row-main">
               <p class="row-title">
                 <.job_link :if={record} record={record}>
@@ -387,6 +389,9 @@ defmodule DashboardWeb.StatusComponents do
               <.job_summary :if={record} record={record} />
             </div>
             <div class="row-side">
+              <p class={["state", "state-#{activity}"]}>
+                <.icon name={activity_icon(activity)} /> {activity_word(activity)}
+              </p>
               <p class="muted">pid {worker.pid}</p>
             </div>
           </li>
@@ -439,15 +444,20 @@ defmodule DashboardWeb.StatusComponents do
 
   ## Job slots
 
-  attr :slots, Slots, required: true
+  attr :status, Status, required: true
   attr :now, :integer, required: true
 
-  def slots_card(assigns) do
+  # The bar counts every holder; the lists leave out jobs the runners card shows.
+  def slots_card(%{status: %Status{slots: slots} = status} = assigns) do
+    holders = slots |> Overview.holders() |> Enum.with_index()
+    unshown = holders |> Enum.map(&elem(&1, 0)) |> Overview.without_runner_row(status)
+
     assigns =
       assigns
-      |> assign(:pool, Overview.utilisation(assigns.slots))
-      |> assign(:holders, Overview.holders(assigns.slots))
-      |> assign(:parked, Overview.parked(assigns.slots))
+      |> assign(:pool, Overview.utilisation(slots))
+      |> assign(:holders, holders)
+      |> assign(:listed, Enum.filter(holders, fn {record, _index} -> record in unshown end))
+      |> assign(:parked, slots |> Overview.parked() |> Overview.without_runner_row(status))
 
     ~H"""
     <section class="card" id="slots" aria-labelledby="slots-title">
@@ -465,6 +475,10 @@ defmodule DashboardWeb.StatusComponents do
         <span :for={cell <- pool_cells(@holders, @pool)} class={["cell", "cell-#{cell}"]}></span>
       </div>
 
+      <p :if={length(@holders) > 1} class="muted pool-key">
+        Solid and striped tell neighbouring jobs apart. Dashed is free.
+      </p>
+
       <p :if={@pool.overcommitted} class="notice notice-warn">
         <.icon name={:attention} />
         <span>
@@ -474,8 +488,9 @@ defmodule DashboardWeb.StatusComponents do
       </p>
 
       <p :if={@holders == []} class="empty">No job holds units.</p>
-      <ul :if={@holders != []} class="rows rows-tight">
-        <li :for={{record, index} <- Enum.with_index(@holders)} class="row">
+      <h3 :if={@listed != []}>Not in a runner's row</h3>
+      <ul :if={@listed != []} class="rows rows-tight">
+        <li :for={{record, index} <- @listed} class="row">
           <div class="row-main">
             <p class="row-title">
               <span class={["swatch", "cell-#{holder_style(index)}"]}></span>
@@ -512,9 +527,7 @@ defmodule DashboardWeb.StatusComponents do
   # capacity are drawn as overcommitted.
   defp pool_cells(holders, pool) do
     held =
-      holders
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {record, index} ->
+      Enum.flat_map(holders, fn {record, index} ->
         List.duplicate(holder_style(index), record.units)
       end)
 
