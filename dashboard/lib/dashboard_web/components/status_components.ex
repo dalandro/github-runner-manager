@@ -430,15 +430,20 @@ defmodule DashboardWeb.StatusComponents do
 
   ## Job slots
 
-  attr :slots, Slots, required: true
+  attr :status, Status, required: true
   attr :now, :integer, required: true
 
-  def slots_card(assigns) do
+  # The bar counts every holder; the lists leave out jobs the runners card shows.
+  def slots_card(%{status: %Status{slots: slots} = status} = assigns) do
+    holders = slots |> Overview.holders() |> Enum.with_index()
+    unshown = holders |> Enum.map(&elem(&1, 0)) |> Overview.without_runner_row(status)
+
     assigns =
       assigns
-      |> assign(:pool, Overview.utilisation(assigns.slots))
-      |> assign(:holders, Overview.holders(assigns.slots))
-      |> assign(:parked, Overview.parked(assigns.slots))
+      |> assign(:pool, Overview.utilisation(slots))
+      |> assign(:holders, holders)
+      |> assign(:listed, Enum.filter(holders, fn {record, _index} -> record in unshown end))
+      |> assign(:parked, slots |> Overview.parked() |> Overview.without_runner_row(status))
 
     ~H"""
     <section class="card" id="slots" aria-labelledby="slots-title">
@@ -465,8 +470,9 @@ defmodule DashboardWeb.StatusComponents do
       </p>
 
       <p :if={@holders == []} class="empty">No job holds units.</p>
-      <ul :if={@holders != []} class="rows rows-tight">
-        <li :for={{record, index} <- Enum.with_index(@holders)} class="row">
+      <h3 :if={@listed != []}>Not on a runner above</h3>
+      <ul :if={@listed != []} class="rows rows-tight">
+        <li :for={{record, index} <- @listed} class="row">
           <div class="row-main">
             <p class="row-title">
               <span class={["swatch", "cell-#{holder_style(index)}"]}></span>
@@ -503,9 +509,7 @@ defmodule DashboardWeb.StatusComponents do
   # capacity are drawn as overcommitted.
   defp pool_cells(holders, pool) do
     held =
-      holders
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {record, index} ->
+      Enum.flat_map(holders, fn {record, index} ->
         List.duplicate(holder_style(index), record.units)
       end)
 

@@ -199,7 +199,8 @@ follow the system setting; the header button overrides it.
   match runners through their worker process id.
 - **Job slots**: one cell per unit while units are used. Hatched cells past
   capacity mean overcommit: an oversized job entered alone or a job passed
-  the maximum wait. **Queue** lists admission order, each job's name and pull
+  the maximum wait. Under the bar, only jobs that no row in the runners card
+  shows, such as a wrapper run by hand. **Queue** lists admission order, each job's name and pull
   request or branch, and wait times.
 - **Job details**: every job the slot gate knows (in the queue, running,
   parked) opens a detail view from its row: tap or click anywhere on the row,

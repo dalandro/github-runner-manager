@@ -253,6 +253,16 @@ defmodule Dashboard.Overview do
   def runner_for(%Status{runners: runners}, %SlotRecord{holder_pid: pid}),
     do: Enum.find(runners, &(&1.worker_pid == pid))
 
+  @doc """
+  The records among `records` that no row in the runners card shows: their
+  process is neither a configured runner's worker nor an unlisted one.
+  """
+  @spec without_runner_row([SlotRecord.t()], Status.t()) :: [SlotRecord.t()]
+  def without_runner_row(records, %Status{runners: runners, workers: workers}) do
+    shown = MapSet.new(Enum.map(runners, & &1.worker_pid) ++ Enum.map(workers, & &1.pid))
+    Enum.reject(records, &MapSet.member?(shown, &1.holder_pid))
+  end
+
   @doc "Seconds since an epoch time, never negative; `nil` when the time is unknown."
   @spec elapsed(non_neg_integer() | nil, non_neg_integer()) :: non_neg_integer() | nil
   def elapsed(nil, _now), do: nil
