@@ -415,9 +415,9 @@ defmodule DashboardWeb.StatusLiveTest do
 
   test "an older host reading shows disk space as unavailable", %{conn: conn} do
     status =
-      Fixtures.status(
-        fn document -> update_in(document, ["host"], &Map.drop(&1, ["disk_available_mb", "disk_configured"])) end
-      )
+      Fixtures.status(fn document ->
+        update_in(document, ["host"], &Map.drop(&1, ["disk_available_mb", "disk_configured"]))
+      end)
 
     start_poller(stub({:ok, status}))
     {:ok, view, _html} = live(conn, ~p"/")
