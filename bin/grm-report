@@ -20,27 +20,31 @@ export LC_ALL=C
 rows=20
 log=$GRM_STATE_DIR/history.log
 cpus=$(getconf _NPROCESSORS_ONLN)
+since=$(($(date +%s) - days * 86400))
 
-# The log's valid lines in the period, tab separated: time, job as shown,
-# working, waits for slots, slots again, device and load, units, CPU seconds.
+# The log's usable lines in the period, tab separated: time, job as shown,
+# working, waited, and of that for slots, slots again, device and load, units,
+# CPU seconds. Then "skipped" and how many lines were not usable. Takes no lock,
+# so that no finishing job waits for a report: lines are only added at the end,
+# and a log that is cut back is a new file.
 read_history() {
-  local history_fd
-  [[ -r $log && -r $GRM_STATE_DIR/history.lock ]] || return 0
-  exec {history_fd}<"$GRM_STATE_DIR/history.lock"
-  flock -s -w "$GRM_LOCK_WAIT" "$history_fd" || { error 'grm-report: the history log stayed locked'; return 75; }
-  REPOSITORY=$repository awk -v since="$(($(date +%s) - days * 86400))" '
+  [[ -r $log ]] || return 0
+  REPOSITORY=$repository awk -v since="$since" '
     BEGIN { wanted = ENVIRON["REPOSITORY"]; OFS = "\t" }
-    NF < 16 || $1 !~ /^[0-9]+$/ || $1 < since { next }
-    { for (column = 8; column <= 13; column++) if ($column !~ /^[0-9]+$/) next }
+    # Control characters, also the two-byte ones, never reach the terminal.
+    { gsub(/\302[\200-\237]|[\001-\037\177]/, "?") }
+    $1 ~ /^[0-9]+$/ && $1 < since { next }
     { name = $2; sub(/^.*\//, "", name) }
-    wanted != "" && wanted != $2 && wanted != name { next }
+    wanted != "" && NF >= 2 && wanted != $2 && wanted != name { next }
     {
+      usable = NF >= 17 && $1 ~ /^[0-9]+$/
+      for (column = 8; column <= 14; column++) if ($column !~ /^[0-9]+$/) usable = 0
+      if (!usable) { skipped++; next }
       workflow = $0
-      for (column = 1; column <= 15; column++) sub(/^[^ ]+ /, "", workflow)
-      gsub(/\t/, " ", workflow)
-      print $1, $2 " " $3 " (" workflow ")", $8, $9, $10, $11, $12, $13, ($14 ~ /^[0-9]+$/ ? $14 : "-")
-    }' "$log"
-  exec {history_fd}<&-
+      for (column = 1; column <= 16; column++) sub(/^[^ ]+ /, "", workflow)
+      print $1, $2 " " $3 " (" workflow ")", $8, $9, $10, $11, $12, $13, $14, ($15 ~ /^[0-9]+$/ ? $15 : "-")
+    }
+    END { print "skipped", skipped + 0 }' "$log"
 }
 
 # One line per job: total, runs, median, slowest, units of its newest run,
@@ -57,8 +61,8 @@ summarise() {
     {
       working[++runs] = $3
       total += $3
-      if ($1 >= newest) { newest = $1; units = $8 }
-      if ($9 != "-") { cpu += $9; measured += $3; cpu_runs++ }
+      if ($1 >= newest) { newest = $1; units = $9 }
+      if ($10 != "-") { cpu += $10; measured += $3; cpu_runs++ }
     }
     END { flush() }' | sort -t $'\t' -k1,1nr -k8,8
 }
@@ -71,11 +75,26 @@ duration='
     return sprintf("%dh %02dm", seconds / 3600, seconds % 3600 / 60)
   }'
 
+# Runs that are missing from the numbers. Those never written have no repository.
+print_left_out() {
+  local missed=0
+  if [[ -r $GRM_STATE_DIR/history.missed ]]; then
+    missed=$(awk -v since="$since" '$1 >= since {count++} END {print count + 0}' "$GRM_STATE_DIR/history.missed")
+  fi
+  ((skipped + missed == 0)) ||
+    printf '\nLeft out: %s line(s) without a usable time, %s finished job(s) that could not be written.\n' "$skipped" "$missed"
+}
+
 history=$(read_history)
+skipped=${history##*$'\t'}
+skipped=${skipped:-0}
+history=${history%skipped*}
 if [[ -z $history ]]; then
   printf 'No finished jobs in the history of the last %s day(s)%s.\n' "$days" "${repository:+ for $repository}"
+  print_left_out
   exit 0
 fi
+history=${history%$'\n'}
 summary=$(summarise <<< "$history")
 
 printf 'Jobs by total working time, last %s day(s)%s\n' "$days" "${repository:+, $repository}"
@@ -86,6 +105,7 @@ awk -F '\t' -v rows="$rows" "$duration"'
   END { if (NR > rows) printf "... and %d more job(s)\n", NR - rows }' <<< "$summary"
 printf '\nCORES is the average number of CPU cores in use. Work in Docker containers is not\n'
 printf 'in it, and "-" means not measured. Failed and cancelled runs count too.\n'
+print_left_out
 
 # One unit stands for an equal share of the cores.
 awk -F '\t' -v cpus="$cpus" -v capacity="$GRM_SLOTS_CAPACITY" '
@@ -102,7 +122,7 @@ awk -F '\t' -v cpus="$cpus" -v capacity="$GRM_SLOTS_CAPACITY" '
 
 if ((waits)); then
   printf '\nLongest waits\n\n'
-  awk -F '\t' -v OFS='\t' '{ total = $4 + $5 + $6 + $7; if (total) print total, $4, $5, $6, $7, $1, $2 }' <<< "$history" |
+  awk -F '\t' -v OFS='\t' '$4 { print $4, $5, $6, $7, $8, $1, $2 }' <<< "$history" |
     sort -t $'\t' -k1,1nr -k6,6nr | awk -F '\t' "$duration"'
       BEGIN { format = "%9s %9s %11s %9s %9s  %s\n" }
       NR == 1 { printf format, "WAITED", "SLOTS", "SLOTS AGAIN", "DEVICE", "LOAD", "JOB" }

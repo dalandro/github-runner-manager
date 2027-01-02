@@ -18,6 +18,12 @@ Working time only: time spent waiting for slots, the device or load is left out.
 run at least three times are also listed when their average CPU use fits another
 number of units, counting one unit as an equal share of the cores.
 
+Runs that are missing from the numbers are counted at the end of the report:
+
+```text
+Left out: 2 line(s) without a usable time, 1 finished job(s) that could not be written.
+```
+
 ## The line
 
 Fields are separated by spaces and `-` is unknown. The workflow is the rest of
@@ -30,18 +36,23 @@ the line; spaces in other fields become `_`.
 | 4-5 | run id, attempt | |
 | 6-7 | event, branch | The head branch for a pull request. |
 | 8 | working | Seconds on the host without any of the waits below. |
-| 9 | slots | Seconds queued for slot units. |
-| 10 | slots again | Seconds waiting to get them back after the device. |
-| 11 | device | Seconds waiting for the device lock. |
-| 12 | load | Seconds in `wait-for-load`. |
-| 13 | units | Held by the job. |
-| 14 | CPU seconds | Of the runner's unit, from admission to the end. |
-| 15 | peak memory | Always `-`, see below. |
-| 16- | workflow | |
+| 9 | waited | Seconds in any of them; waits at the same time count once. |
+| 10 | slots | Of that, queued for slot units. |
+| 11 | slots again | Waiting to get them back after the device. |
+| 12 | device | Waiting for the device lock. |
+| 13 | load | In `wait-for-load`. |
+| 14 | units | Held by the job. |
+| 15 | CPU seconds | Of the runner's unit, from admission to the end. |
+| 16 | peak memory | Always `-`, see below. |
+| 17- | workflow | |
 
 The gates add each wait to the [job record](job-slots.md#job-records) when it
-starts and when it ends. Waits at the same time count once in the working time.
-A wait that was cut off counts to the end of the job.
+starts and when it ends, in seconds since boot, so a clock that is set back or
+forward changes none of these times. Only `finished` is the time of day.
+
+A wait that is cancelled or times out ends there. A gate that was killed outright,
+or lost the step that started it, cannot say whether the job worked on meanwhile:
+working and waited are then `-`, and the report counts the line as left out.
 
 - **Result:** the runner does not tell the hook whether the job passed, so failed
   and cancelled runs count too. A job cancelled before it was admitted has no line.
@@ -56,7 +67,8 @@ A wait that was cut off counts to the end of the job.
 The log is cut back to the newest `GRM_HISTORY_MAX` lines (default 100000) once it
 passes twice that: at 250 jobs a day, more than a year and at most about 30 MB.
 `0` turns it off. Writing is best effort, like the [event log](events.md), and
-never fails a job.
+never fails a job; one that cannot be written leaves its time in `history.missed`
+instead. That fails too when the whole state directory cannot be written.
 
 The log holds repository and branch names. `grm-status`, the dashboard and its
 relay never read it; `grm-report` prints names, so mind where its output goes.
