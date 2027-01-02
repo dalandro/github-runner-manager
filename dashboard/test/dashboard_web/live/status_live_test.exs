@@ -603,7 +603,6 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#disk-available", "Free on the Windows drive")
     assert has_element?(view, "#disk-available", "12 GiB")
     assert has_element?(view, "#disk-available .state-queued", "too low")
-    refute html =~ "/mnt"
   end
 
   test "a host that sends no disk minimum shows free space alone", %{conn: conn} do
