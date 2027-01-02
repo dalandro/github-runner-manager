@@ -39,8 +39,8 @@ jobs:
 
 Runner hooks apply the job-slot gate before steps start and release units at job
 completion. Do not acquire the gate again from the workflow. The weight belongs
-to the runner configuration, not an individual workflow step. Use separate runner
-registrations if jobs need different fixed weights.
+to the host's configuration, not an individual workflow step; single jobs can
+have [their own](job-slots.md#job-weights).
 
 Only device-dependent steps take the device lock. Busy device waits return slot
 units, then restore them before running. Load waits can fail, and device waits

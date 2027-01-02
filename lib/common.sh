@@ -45,6 +45,7 @@ load_config() {
   : "${GRM_UMASK:=077}" "${GRM_LOCK_WAIT:=30}"
   : "${GRM_RELAY_URL:=}" "${GRM_RELAY_SHARE_DETAILS:=0}"
   : "${GRM_RELAY_TOKEN_FILE:=${XDG_CONFIG_HOME:-$HOME/.config}/grm/relay-token}"
+  if ! declare -p GRM_JOB_WEIGHTS &>/dev/null; then GRM_JOB_WEIGHTS=(); fi
 }
 load_config
 
@@ -297,6 +298,23 @@ get_runner_units() {
     return 0
   done
   usage_error "unknown runner: $1"
+}
+
+# The units for job $2 of repository $1: its GRM_JOB_WEIGHTS line, else $3, the
+# runner's own. A line that cannot be used only warns, and only in that
+# repository's own job logs.
+get_job_units() {
+  local entry repository job units extra
+  for entry in "${GRM_JOB_WEIGHTS[@]}"; do
+    read -r repository job units extra <<< "$entry"
+    [[ -n $repository && $repository == "$1" ]] || continue
+    if ! is_uint "$units" || ((units == 0)) || [[ -n $extra ]]; then
+      warning "job-started: GRM_JOB_WEIGHTS: ignoring \"$entry\": not \"owner/repository job-id units\""
+      continue
+    fi
+    if [[ $job == "$2" ]]; then printf '%s\n' "$units"; return 0; fi
+  done
+  printf '%s\n' "$3"
 }
 
 # WorkingDirectory is a path, not a systemd quoted string.
