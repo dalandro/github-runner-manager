@@ -449,7 +449,8 @@ fake_unit_cpu() {
 }
 
 # Replaces when the job arrived and what the gates noted in its record: $1 is
-# how many seconds ago it arrived, the others "NOTE KIND AGO [WAITER]".
+# how many seconds ago it arrived, the others "NOTE KIND AGO [WAITER]". Keep
+# them short: a fresh CI machine has not been up for long.
 set_times() {
   local record=$GRM_STATE_DIR/jobs/$holder now note kind ago waiter
   read -r now _ < /proc/uptime
@@ -465,29 +466,29 @@ set_times() {
   start_holder
   fake_unit_cpu 100
   start_pull_request_job
-  # 100 s for slots, 200 for the device, 50 to get the slots back, 30 for load.
-  set_times 1000 'waited slots 900' 'waiting device 800 7' 'waited device 600 7' 'waiting unpark 600 7' \
-    'waited unpark 550 7' 'waiting load 500 8' 'waited load 470 8'
+  # 5 s for slots, 10 for the device, 3 to get the slots back, 2 for load.
+  set_times 50 'waited slots 45' 'waiting device 40 7' 'waited device 30 7' 'waiting unpark 30 7' \
+    'waited unpark 27 7' 'waiting load 25 8' 'waited load 23 8'
   fake_unit_cpu 340
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   run cat "$GRM_STATE_DIR/history.log"
-  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ feature/x\ 62[0-9]\ 380\ 100\ 50\ 200\ 30\ 1\ 240\ -\ CI\ checks$ ]]
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ feature/x\ 3[0-9]\ 20\ 5\ 3\ 10\ 2\ 1\ 240\ -\ CI\ checks$ ]]
 }
 
 @test "waits at the same time count once, of different kinds or the same" {
   start_holder
   start_pull_request_job GITHUB_HEAD_REF= GITHUB_REF=refs/heads/main
-  set_times 1000 'waited slots 1000' 'waiting load 900 7' 'waiting device 800 8' 'waited load 700 7' \
-    'waiting device 650 9' 'waited device 600 8' 'waited device 500 9'
+  set_times 50 'waited slots 50' 'waiting load 45 7' 'waiting device 40 8' 'waited load 35 7' \
+    'waiting device 33 9' 'waited device 30 8' 'waited device 25 9'
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   run cat "$GRM_STATE_DIR/history.log"
-  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ main\ 60[0-9]\ 400\ 0\ 0\ 300\ 200\ 1\ -\ -\ CI\ checks$ ]]
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ main\ 3[0-9]\ 20\ 0\ 0\ 15\ 10\ 1\ -\ -\ CI\ checks$ ]]
 }
 
 @test "a wait that never ended leaves the working time unknown, not wrong" {
   start_holder
   start_pull_request_job
-  set_times 1000 'waited slots 1000' 'waiting device 100 7'
+  set_times 50 'waited slots 50' 'waiting device 10 7'
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   [ "$(cut -d ' ' -f 8-9 "$GRM_STATE_DIR/history.log")" = '- -' ]
 }
