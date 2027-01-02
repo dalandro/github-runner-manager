@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared configuration and Linux process identity. Bash 4.4+.
 # Precedence: exported environment > sourced config > defaults.
-# GRM_RUNNERS is a Bash array in the config (arrays cannot be exported).
+# GRM_RUNNERS and GRM_JOB_WEIGHTS are Bash arrays in the config (arrays cannot be exported).
 # Test seam GRM_PROC affects loadavg/meminfo only; identities always use /proc.
 
 GRM_ROOT=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
@@ -27,6 +27,7 @@ load_config() {
   : "${GRM_RUNNERS_DIR:=$HOME/runners}"
   : "${GRM_DISK_PATH:=$GRM_RUNNERS_DIR}"
   if ! declare -p GRM_RUNNERS &>/dev/null; then GRM_RUNNERS=(); fi
+  if ! declare -p GRM_JOB_WEIGHTS &>/dev/null; then GRM_JOB_WEIGHTS=(); fi
   : "${GRM_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/github-runner-manager}"
   : "${GRM_SLOTS_CAPACITY:=6}" "${GRM_SLOTS_MAX_WAIT:=2700}" "${GRM_SLOTS_POLL:=1}"
   : "${GRM_DEVICE_LOCK:=$GRM_STATE_DIR/device.lock}"
@@ -294,6 +295,23 @@ get_runner_units() {
     return 0
   done
   usage_error "unknown runner: $1"
+}
+
+# The units for job $2 of repository $1: its GRM_JOB_WEIGHTS line, else $3, the
+# runner's own. A line that cannot be used only warns, and only in that
+# repository's own job logs.
+get_job_units() {
+  local entry repository job units extra
+  for entry in "${GRM_JOB_WEIGHTS[@]}"; do
+    read -r repository job units extra <<< "$entry"
+    [[ -n $repository && $repository == "$1" ]] || continue
+    if ! is_uint "$units" || ((units == 0)) || [[ -n $extra ]]; then
+      warning "job-started: GRM_JOB_WEIGHTS: ignoring \"$entry\": not \"owner/repository job-id units\""
+      continue
+    fi
+    if [[ $job == "$2" ]]; then printf '%s\n' "$units"; return 0; fi
+  done
+  printf '%s\n' "$3"
 }
 
 # WorkingDirectory is a path, not a systemd quoted string.
