@@ -185,6 +185,91 @@ SCRIPT
   [ "$(json 'document["host"]["disk_available_mb"]')" = None ]
 }
 
+# A host with 700 GiB free on the runners' disk. $1 is the kernel release; the
+# Windows drive has the MiB in $WINDOWS_MB free, and no reading without it.
+fake_disks() {
+  fake_proc
+  unset GRM_DISK_PATH GRM_MIN_DISK_MB
+  export GRM_SYSTEMCTL=true GRM_WINDOWS_DRIVE="$BATS_TEST_TMPDIR/private drive"
+  mkdir -p "$GRM_PROC/sys/kernel" "$BATS_TEST_TMPDIR/stubs"
+  printf '%s\n' "$1" > "$GRM_PROC/sys/kernel/osrelease"
+  cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
+#!/usr/bin/env bash
+case "${!#}" in
+  "$GRM_RUNNERS_DIR") available=716800;;
+  "$GRM_WINDOWS_DRIVE") available=$WINDOWS_MB;;
+  /chosen) available=5000;;
+esac
+[[ -n $available ]] || exit 1
+printf ' Avail\n %s\n' "$available"
+[[ ${!#} != "$GRM_WINDOWS_DRIVE" ]] || exit "${WINDOWS_EXIT:-0}"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/stubs/df"
+  export PATH="$BATS_TEST_TMPDIR/stubs:$PATH"
+}
+
+disk_json() {
+  run "$GRM_ROOT/bin/grm-status" --json --public
+  [ "$status" -eq 0 ]
+  [[ $output != *'private drive'* && $output != */chosen* ]]
+  json '[document["host"][key] for key in ("disk_available_mb", "disk_configured", "disk_windows", "min_disk_mb")]'
+}
+
+@test "on WSL the free disk is the lower of the runners' disk and the Windows drive" {
+  fake_disks 6.6.87.2-microsoft-standard-WSL2
+  WINDOWS_MB=86016 run disk_json
+  [ "$output" = '[86016, False, True, 30720]' ]
+  WINDOWS_MB=900000 run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  WINDOWS_MB='' run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  WINDOWS_EXIT=1 WINDOWS_MB=86016 run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  GRM_RUNNERS_DIR=/missing WINDOWS_MB=86016 run disk_json
+  [ "$output" = '[86016, False, True, 30720]' ]
+}
+
+@test "the Windows drive is not read off WSL, without a drive, or with GRM_DISK_PATH set" {
+  fake_disks 6.8.0-generic
+  export WINDOWS_MB=86016
+  run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  printf '4.4.0-19041-Microsoft\n' > "$GRM_PROC/sys/kernel/osrelease"
+  run disk_json
+  [ "$output" = '[86016, False, True, 30720]' ]
+  GRM_WINDOWS_DRIVE='' run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  GRM_DISK_PATH=/chosen run disk_json
+  [ "$output" = '[5000, True, False, 30720]' ]
+  GRM_DISK_PATH=$GRM_RUNNERS_DIR run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+}
+
+@test "the disk minimum can be changed or turned off, and a bad value is no minimum" {
+  fake_disks 6.8.0-generic
+  GRM_MIN_DISK_MB=1000 run disk_json
+  [ "$output" = '[716800, False, False, 1000]' ]
+  for value in 0 30G; do
+    GRM_MIN_DISK_MB=$value run disk_json
+    [ "$output" = '[716800, False, False, None]' ]
+  done
+  GRM_MIN_DISK_MB=30G run "$GRM_ROOT/bin/grm-status"
+  [[ $output == *'GRM_MIN_DISK_MB must be a whole number of MiB'* ]]
+}
+
+@test "text status names the disk it shows and warns below the minimum" {
+  fake_disks 6.6.87.2-microsoft-standard-WSL2
+  WINDOWS_MB=30720 run "$GRM_ROOT/bin/grm-status"
+  [ "$status" -eq 0 ]
+  grep -Fx 'free on the Windows drive: 30720 MiB' <<< "$output"
+  WINDOWS_MB=30719 run "$GRM_ROOT/bin/grm-status"
+  [ "$status" -eq 0 ]
+  grep -Fx 'free on the Windows drive: 30719 MiB (warning: below the minimum of 30720 MiB)' <<< "$output"
+  [[ $output != *'private drive'* ]]
+  GRM_MIN_DISK_MB=0 WINDOWS_MB=1 run "$GRM_ROOT/bin/grm-status"
+  grep -Fx 'free on the Windows drive: 1 MiB' <<< "$output"
+}
+
 @test "a df that cannot be killed does not hang the status" {
   export GRM_SYSTEMCTL=true
   mkdir -p "$BATS_TEST_TMPDIR/stubs"

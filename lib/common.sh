@@ -2,7 +2,7 @@
 # Shared configuration and Linux process identity. Bash 4.4+.
 # Precedence: exported environment > sourced config > defaults.
 # GRM_RUNNERS is a Bash array in the config (arrays cannot be exported).
-# Test seam GRM_PROC affects loadavg/meminfo only; identities always use /proc.
+# Test seam GRM_PROC affects loadavg, meminfo and osrelease only; identities always use /proc.
 
 GRM_ROOT=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
 
@@ -25,7 +25,9 @@ load_config() {
   done
   GRM_CONFIG=$(readlink -m "$GRM_CONFIG")
   : "${GRM_RUNNERS_DIR:=$HOME/runners}"
-  : "${GRM_DISK_PATH:=$GRM_RUNNERS_DIR}"
+  : "${GRM_DISK_PATH:=}" "${GRM_MIN_DISK_MB:=30720}"
+  # Empty is a choice here: no Windows drive to read.
+  GRM_WINDOWS_DRIVE=${GRM_WINDOWS_DRIVE-/mnt/c}
   if ! declare -p GRM_RUNNERS &>/dev/null; then GRM_RUNNERS=(); fi
   : "${GRM_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/github-runner-manager}"
   : "${GRM_SLOTS_CAPACITY:=6}" "${GRM_SLOTS_MAX_WAIT:=2700}" "${GRM_SLOTS_POLL:=1}"
