@@ -32,22 +32,62 @@ get_lock_state() {
 
 # GNU df prints a heading and the space available to this user in MiB. The time
 # limit is for a network disk that has stopped answering. It covers the reader
-# too: a df stuck in the kernel cannot be killed and keeps the pipe open.
-get_disk_available_mb() {
+# too: a df stuck in the kernel cannot be killed and keeps the pipe open. With a
+# second argument the disk must be mounted exactly there.
+get_available_mb() {
   # shellcheck disable=SC2016 # expanded by the inner bash
   LC_ALL=C timeout -k 1 2 bash -c '
     set -o pipefail
-    df --block-size=1048576 --output=avail -- "$1" 2>/dev/null | {
-      read -r _ && read -r available && [[ $available =~ ^[0-9]+$ ]] && printf "%s\n" "$available"
-    }' _ "$GRM_DISK_PATH"
+    df --block-size=1048576 --output=avail,target -- "$1" 2>/dev/null | {
+      read -r _ && read -r available mount && [[ $available =~ ^[0-9]+$ ]] &&
+        [[ -z $2 || $mount == "$2" ]] && printf "%s\n" "$available"
+    }' _ "$1" "${2:-}"
 }
 
-# Whether the disk is one the operator named, not the one the runners are on.
-# The views say which without showing its path.
-is_disk_configured() { [[ $GRM_DISK_PATH != "$GRM_RUNNERS_DIR" ]]; }
+is_wsl() {
+  local release
+  { IFS= read -r release < "$GRM_PROC/sys/kernel/osrelease"; } 2>/dev/null && [[ ${release,,} == *microsoft* ]]
+}
+
+# "MiB source": the free space and the disk it is on, which the views name
+# without showing its path. The source is configured (GRM_DISK_PATH names
+# another disk than the runners'), runners, windows, or runners-only when the
+# Windows drive should have been read too and could not be. On WSL the runners' disk
+# is a file on a Windows drive, which can fill up first: unless the operator
+# chose a disk, both are read, at the same time, and the lower counts.
+# An unreadable disk is "- source".
+get_disk() {
+  local available windows='' windows_fd
+  if [[ -n $GRM_DISK_PATH && $GRM_DISK_PATH != "$GRM_RUNNERS_DIR" ]]; then
+    available=$(get_available_mb "$GRM_DISK_PATH") || available=-
+    printf '%s configured\n' "$available"
+    return 0
+  fi
+  if [[ -z $GRM_DISK_PATH && -n $GRM_WINDOWS_DRIVE ]] && is_wsl; then
+    # Captured first: a df that fails after printing a number is no reading.
+    exec {windows_fd}< <(windows=$(get_available_mb "$GRM_WINDOWS_DRIVE" "${GRM_WINDOWS_DRIVE%/}") && printf '%s\n' "$windows")
+  fi
+  available=$(get_available_mb "$GRM_RUNNERS_DIR") || available=-
+  if [[ -n ${windows_fd:-} ]]; then
+    read -r windows <&"$windows_fd" || windows=''
+    exec {windows_fd}<&-
+  fi
+  if [[ -n $windows ]] && { [[ $available == - ]] || ((windows < available)); }; then
+    printf '%s windows\n' "$windows"
+  elif [[ -n ${windows_fd:-} && -z $windows ]]; then
+    printf '%s runners-only\n' "$available"
+  else
+    printf '%s runners\n' "$available"
+  fi
+}
+
+# The free space to warn below, in MiB; nothing when turned off or not a number.
+get_min_disk_mb() {
+  if is_uint "$GRM_MIN_DISK_MB" && ((GRM_MIN_DISK_MB > 0)); then printf '%s\n' "$GRM_MIN_DISK_MB"; fi
+}
 
 render_text() {
-  local recorded metrics current available disk_available disk="runners' disk"
+  local recorded metrics current available disk_available disk_source disk min_disk
   printf 'Runner units\n'
   systemctl_user list-units --all "$GRM_UNIT_PREFIX*" || warning 'grm-status: user service manager unavailable'
   printf '\nBusy workers\n'
@@ -66,11 +106,23 @@ render_text() {
   else
     printf 'unavailable\n'
   fi
-  if is_disk_configured; then disk='GRM_DISK_PATH disk'; fi
-  if disk_available=$(get_disk_available_mb); then
-    printf 'free on the %s: %s MiB\n' "$disk" "$disk_available"
-  else
+  is_uint "$GRM_MIN_DISK_MB" || warning 'grm-status: GRM_MIN_DISK_MB must be a whole number of MiB'
+  min_disk=$(get_min_disk_mb)
+  read -r disk_available disk_source < <(get_disk)
+  case $disk_source in
+    configured) disk='GRM_DISK_PATH disk';;
+    windows) disk='Windows drive';;
+    *) disk="runners' disk";;
+  esac
+  if [[ $disk_available == - ]]; then
     printf 'free on the %s: unavailable\n' "$disk"
+  elif [[ -n $min_disk ]] && ((disk_available < min_disk)); then
+    printf 'free on the %s: %s MiB (warning: below the minimum of %s MiB)\n' "$disk" "$disk_available" "$min_disk"
+  else
+    printf 'free on the %s: %s MiB\n' "$disk" "$disk_available"
+  fi
+  if [[ $disk_source == runners-only ]]; then
+    printf 'free on the Windows drive: unavailable (GRM_WINDOWS_DRIVE did not answer, or is not where a drive is mounted)\n'
   fi
 }
 
@@ -325,7 +377,7 @@ render_events() {
 }
 
 render_json() {
-  local metrics load=null available=null disk_available disk_configured=false slots workers runners worker_rows device_lock events
+  local metrics load=null available=null disk_available disk_source disk_configured=false disk_windows=false min_disk slots workers runners worker_rows device_lock events
   local schema=1 generated_at cpus max_load=$GRM_MAX_LOAD min_memory=$GRM_MIN_MEM_MB
   slots=$(render_slots) || exit
   # One scan for both lists, so a job starting or ending between two scans
@@ -337,8 +389,12 @@ render_json() {
   device_lock=$(render_device_lock) || exit
   events=$(render_events) || exit
   if metrics=$(get_load_and_memory); then read -r load available <<< "$metrics"; fi
-  disk_available=$(get_disk_available_mb) || disk_available=
-  if is_disk_configured; then disk_configured=true; fi
+  read -r disk_available disk_source < <(get_disk)
+  case $disk_source in
+    configured) disk_configured=true;;
+    windows) disk_windows=true;;
+  esac
+  min_disk=$(get_min_disk_mb)
   generated_at=$(date +%s) cpus=$(getconf _NPROCESSORS_ONLN)
   public_field schema schema
   public_field generated_at generated_at
@@ -349,10 +405,12 @@ render_json() {
   public_field min_memory host.min_memory_mb
   public_field disk_available host.disk_available_mb
   public_field disk_configured host.disk_configured
+  public_field disk_windows host.disk_windows
+  public_field min_disk host.min_disk_mb
   printf '{\n  "schema": %s,\n  "generated_at": %s,\n' "$schema" "$generated_at"
-  printf '  "host": {"cpus": %s, "load_1m": %s, "max_load": %s, "memory_available_mb": %s, "min_memory_mb": %s, "disk_available_mb": %s, "disk_configured": %s},\n' \
+  printf '  "host": {"cpus": %s, "load_1m": %s, "max_load": %s, "memory_available_mb": %s, "min_memory_mb": %s, "disk_available_mb": %s, "disk_configured": %s, "disk_windows": %s, "min_disk_mb": %s},\n' \
     "$(json_number "$cpus")" "$load" "$(json_number "$max_load")" \
-    "$available" "$(json_number "$min_memory")" "$(json_integer "$disk_available")" "$disk_configured"
+    "$available" "$(json_number "$min_memory")" "$(json_integer "$disk_available")" "$disk_configured" "$disk_windows" "$(json_integer "$min_disk")"
   printf '  "runners": [%s\n  ],\n' "$runners"
   printf '  "workers": [%s\n  ],\n' "$worker_rows"
   printf '  "slots": %s,\n' "$slots"

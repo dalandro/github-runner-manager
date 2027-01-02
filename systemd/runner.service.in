@@ -5,7 +5,8 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=@RUNNER_DIRECTORY@
-ExecStart=@RUNNER_EXEC@
+# The service's own PATH with the toolkit's docker first (docs/runner-units.md#docker-volumes).
+ExecStart=/usr/bin/env @RUNNER_PATH@ @RUNNER_EXEC@
 Restart=always
 RestartSec=10
 KillSignal=SIGINT

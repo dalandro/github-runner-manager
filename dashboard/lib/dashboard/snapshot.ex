@@ -75,7 +75,13 @@ defmodule Dashboard.Snapshot do
     do: %{
       status
       | generated_at: nil,
-        host: %{status.host | load_1m: nil, memory_available_mb: nil, disk_available_mb: nil},
+        host: %{
+          status.host
+          | load_1m: nil,
+            memory_available_mb: nil,
+            disk_available_mb: nil,
+            disk_windows: false
+        },
         device_lock: %{
           status.device_lock
           | stale: Enum.map(status.device_lock.stale, &%{&1 | age_seconds: nil})

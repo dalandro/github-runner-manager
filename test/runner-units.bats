@@ -30,7 +30,7 @@ SCRIPT
   "$GRM_ROOT/bin/grm-install-runner" repo-a
   unit=$GRM_SYSTEMD_USER_DIR/grm-runner-repo-a.service
   grep -Fx "WorkingDirectory=$GRM_RUNNERS_DIR/repo-a" "$unit"
-  grep -F "ExecStart=\"$GRM_RUNNERS_DIR/repo-a/run.sh\"" "$unit"
+  grep -Fx "ExecStart=/usr/bin/env \"PATH=$(readlink -f "$GRM_ROOT")/runner-path:\${PATH}\" \"$GRM_RUNNERS_DIR/repo-a/run.sh\"" "$unit"
   grep -F 'KillSignal=SIGINT' "$unit"
   grep -F 'UNRELATED=value' "$GRM_RUNNERS_DIR/repo-a/.env"
   [ "$(grep -c '^GRM_JOB_UNITS=' "$GRM_RUNNERS_DIR/repo-a/.env")" -eq 1 ]
@@ -139,6 +139,21 @@ SCRIPT
     [ "$status" -eq 2 ]
     [[ $output == *'directory paths'* ]]
   done
+  [ ! -e "$GRM_SYSTEMD_USER_DIR" ]
+}
+
+@test "install rejects paths the start command cannot carry" {
+  configure_runner
+  mkdir -p "$BATS_TEST_TMPDIR/a=b"
+  cp -r "$GRM_RUNNERS_DIR/repo-a" "$BATS_TEST_TMPDIR/a=b/"
+  GRM_RUNNERS_DIR="$BATS_TEST_TMPDIR/a=b" run "$GRM_ROOT/bin/grm-install-runner" repo-a
+  [ "$status" -eq 2 ]
+  [[ $output == *'must not contain ='* ]]
+  mkdir -p "$BATS_TEST_TMPDIR/a:b"
+  cp -r "$GRM_ROOT/bin" "$GRM_ROOT/lib" "$BATS_TEST_TMPDIR/a:b/"
+  run "$BATS_TEST_TMPDIR/a:b/bin/grm-install-runner" repo-a
+  [ "$status" -eq 2 ]
+  [[ $output == *'must not contain :'* ]]
   [ ! -e "$GRM_SYSTEMD_USER_DIR" ]
 }
 

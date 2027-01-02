@@ -946,6 +946,7 @@ defmodule DashboardWeb.StatusComponents do
       assigns
       |> assign(:gate, Overview.gate_summary(assigns.host, assigns.busy))
       |> assign(:readings, Overview.load_gate(assigns.host))
+      |> assign(:disk, Overview.disk_level(assigns.host))
       |> assign(:multiple, Overview.times_limit(assigns.host.load_1m, assigns.host.max_load))
 
     ~H"""
@@ -987,10 +988,18 @@ defmodule DashboardWeb.StatusComponents do
           verdict={memory_verdict(@readings.memory)}
           problem={@gate.tone == :warn and @readings.memory != :ok}
         />
-        <div id="disk-available">
-          <p class="meter-label">
-            Free on the {if @host.disk_configured, do: "GRM_DISK_PATH", else: "runners'"} disk
-          </p>
+        <.meter
+          :if={@host.min_disk_mb}
+          id="disk-available"
+          label={"Free on the #{Overview.disk_name(@host)}"}
+          value={Overview.format_disk(@host.disk_available_mb)}
+          limit={"minimum #{Overview.format_disk(@host.min_disk_mb)}"}
+          percent={Overview.meter_percent(@host.disk_available_mb, @host.min_disk_mb * 2)}
+          verdict={disk_verdict(@disk)}
+          problem={@disk == :low}
+        />
+        <div :if={!@host.min_disk_mb} id="disk-available">
+          <p class="meter-label">Free on the {Overview.disk_name(@host)}</p>
           <p class="meter-value">{Overview.format_disk(@host.disk_available_mb)}</p>
         </div>
       </div>
@@ -1016,7 +1025,7 @@ defmodule DashboardWeb.StatusComponents do
   attr :problem, :boolean, required: true
 
   # The threshold sits at mid-scale, so the marker never moves and the bar
-  # reads the same way for both meters: how far from the line. Drawn as SVG
+  # reads the same way for every meter: how far from the line. Drawn as SVG
   # because widths are attributes there; the content security policy forbids
   # inline styles.
   defp meter(assigns) do
@@ -1051,6 +1060,10 @@ defmodule DashboardWeb.StatusComponents do
   defp memory_verdict(:ok), do: "enough"
   defp memory_verdict(:under), do: "below the minimum"
   defp memory_verdict(:unknown), do: "reading unavailable"
+
+  defp disk_verdict(:ok), do: "enough"
+  defp disk_verdict(:low), do: "too low"
+  defp disk_verdict(:unknown), do: "reading unavailable"
 
   ## Events
 

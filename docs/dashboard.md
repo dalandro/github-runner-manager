@@ -323,7 +323,10 @@ follow the system setting; the header button overrides it.
   Reasons name load/memory limits or missing readings. The meters label their
   threshold at mid-scale; load at or above its limit also shows the multiple.
   *Free on the runners' disk* becomes *Free on the GRM_DISK_PATH disk* when that
-  setting names another; no gate checks it, so it has no threshold and never turns amber.
+  setting names another, and *Free on the Windows drive* under WSL when that
+  drive has less room. Below `GRM_MIN_DISK_MB` it turns amber, and so does the
+  top line. That is only a warning: no gate checks the disk. A Windows drive
+  that cannot be read is left out without a word here; `grm-status` names it.
 - **Quiet**: empty queue, unused slots, free/absent device lock and empty events
   become muted rows below the cards, in that order. No empty cards or pool.
 - **Freshness**: "updated" is the last successful read of the host; "last

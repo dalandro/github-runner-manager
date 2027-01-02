@@ -2,7 +2,8 @@
 
 Register and label each runner manually first. `grm-install-runner [--enable]
 [--watchdog] name` requires a configured name and existing `run.sh`. It renders
-one user unit: runner directory, run.sh, automatic restart after ten seconds,
+one user unit: runner directory, run.sh with the toolkit's [docker](#docker-volumes)
+first on its PATH, automatic restart after ten seconds,
 SIGINT for graceful runner shutdown, a sixty-second stop timeout and the
 [hardening](#hardening) below. systemd's default control-group cleanup also
 applies when the unit stops; this toolkit does not manage tokens. Units already
@@ -35,6 +36,33 @@ dollars. `GRM_SYSTEMCTL` is split into an argument array without shell evaluatio
 its executable path cannot contain spaces. Unit installation is not transactional
 with systemctl; a manager failure may leave rendered files for inspection/retry.
 
+## Docker volumes
+
+The runner removes a job's service containers with `docker rm --force <id>`,
+which leaves their anonymous volumes behind: about 60 MB for each job with a
+Postgres service. The job hooks cannot clean up, because the runner creates the
+containers after the job-started hook and removes them before the job-completed
+hook.
+
+So the unit puts `runner-path/` first on the runner's PATH. Its `docker` adds
+`--volumes` to exactly that call, and only when the job worker makes it. Docker
+then removes the container's anonymous volumes and keeps named ones. Every other
+call, and every call from a job's own steps, reaches the real docker as it is.
+
+- The rest of the PATH is the service's own: the user manager's, or the one a
+  drop-in sets with `Environment=PATH=...`.
+- A drop-in that replaces `ExecStart`, or a `PATH` line in the runner's `.env`,
+  bypasses the wrapper. Jobs still run; their volumes stay behind again.
+- On a host without docker, `command -v docker` in a job now finds the wrapper,
+  which fails with "docker: command not found".
+- A step whose shell replaces itself with docker (`exec docker rm --force <id>`)
+  looks like the worker, so that container's anonymous volumes go with it.
+- Volumes left from before stay. `docker volume ls --filter dangling=true` lists
+  every unused one on the host; look before removing any.
+
+To check a runner after installing, run a job with a service container and look
+at its "Stop containers" step: the command names `runner-path/docker`.
+
 ## Upgrading
 
 A new version can change what the installer writes, such as the hook paths.
@@ -51,7 +79,19 @@ systemctl --user start grm-runner-repo-a.service   # each runner
 A running runner keeps the hook paths it read from `.env` at startup, so a pull
 under it can remove a hook its next job needs. The installer replaces the
 managed `.env` keys, never appends, and never restarts an active unit
-(`--enable` only enables it), so the stop and start are required.
+(`--enable` only enables it), so the stop and start are required. A stopped
+runner installed with `--enable` is started by the installer itself; the last
+step then does nothing.
+
+The pull reaches every runner of the checkout, so all of them are stopped for
+it, but install and start one first. Run a job with a service container, such as
+Postgres, on it and compare `docker volume ls --quiet --filter dangling=true`
+before and after: nothing new may be listed. Then install and start the others.
+
+Rolling back is the same four steps, with the older version checked out instead
+of the pull. Never change the checkout under a running job: it holds the
+`docker` that job uses as well as the hooks, and without it the runner cannot
+remove the job's service containers.
 
 A change to what the hook scripts do, with the same paths (job records came
 this way), reaches each runner at its next job after the pull. Following the

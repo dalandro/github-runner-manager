@@ -185,7 +185,7 @@ are claimed. Validate on a disposable host before depending on it.
 ```bash
 scripts/fetch-test-deps.sh # Network required only if the pinned bats is absent.
 test/vendor/bats-core/bin/bats test/
-shellcheck bin/* hooks/* lib/*.sh scripts/*.sh test/*.bash
+shellcheck bin/* runner-path/* hooks/* lib/*.sh scripts/*.sh test/*.bash
 (cd dashboard && mix deps.get && mix check) # Needs Elixir; see dashboard/.tool-versions.
 ```
 
