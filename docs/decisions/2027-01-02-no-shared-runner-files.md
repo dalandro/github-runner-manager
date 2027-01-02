@@ -1,0 +1,3 @@
+Every runner keeps its own copy of the runner program (`bin.*`, `externals.*`), and identical files are not hard-linked to save space. The runner's updater can write into files that already exist: `IOUtil.CopyDirectory` in runner 2.338.2 calls `CopyTo(target, overwrite: true)` for a file whose size or time differs, and .NET does that by truncating the file in place. Through a hard link, one runner's update would change every other runner's files, including ones in use.
+
+A normal update copies into new folders. The overwrite happens when the folder for that version is already there, as after an interrupted update. That is rare, but nothing would show it had happened.
