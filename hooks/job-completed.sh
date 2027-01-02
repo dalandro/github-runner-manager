@@ -38,6 +38,7 @@ elif (($#)); then
 fi
 [[ -n $holder ]] || usage_error 'job-completed.sh must run as a runner job hook; use --holder for manual use'
 record_duration "$holder"
+record_history "$holder"
 remove_job_record "$holder"
 prune_flyctl_cache 2>/dev/null || true
 prune_runner_logs 2>/dev/null || true

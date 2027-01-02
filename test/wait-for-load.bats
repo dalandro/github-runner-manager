@@ -40,3 +40,18 @@ fake_load() {
   run "$GRM_ROOT/bin/wait-for-load" --min-mem-mb invalid
   [ "$status" -eq 2 ]
 }
+
+@test "only a wait that happened is noted in the job's record, also when it times out" {
+  sleep 300 3>&- &
+  holder=$!
+  processes+=("$holder")
+  "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  export GRM_SLOTS_HOLDER=$holder
+  fake_load 0.5 4194304
+  "$GRM_ROOT/bin/wait-for-load" --max-load 1
+  ! grep -q ' load ' "$GRM_STATE_DIR/jobs/$holder"
+  "$GRM_ROOT/bin/wait-for-load" --max-load 0 --timeout 0 --interval 0
+  ! grep -q ' load ' "$GRM_STATE_DIR/jobs/$holder"
+  "$GRM_ROOT/bin/wait-for-load" --max-load 0 --timeout 1 --interval 0.1
+  [ "$(awk '$2 == "load" {print $1}' "$GRM_STATE_DIR/jobs/$holder" | xargs)" = 'waiting waited' ]
+}

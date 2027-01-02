@@ -114,7 +114,7 @@ start_pull_request_job() {
   source "$GRM_ROOT/lib/common.sh"
   [ "$(head -n 1 "$record")" = "start $(get_start_time "$holder")" ]
   [[ $(sed -n 's/^queued_at //p' "$record") =~ ^[0-9]+$ ]]
-  [ "$(grep -v -e '^start ' -e '^queued_at ' "$record")" = "$(cat <<'RECORD'
+  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^waited ' -e '^units ' "$record")" = "$(cat <<'RECORD'
 repository org/repo-a
 workflow CI checks
 job test
@@ -138,7 +138,7 @@ RECORD
 @test "the start hook records only what the job has, on one line per field" {
   start_holder
   GRM_JOB_UNITS=1 GITHUB_REPOSITORY=org/repo-a GITHUB_WORKFLOW=$'two\nlines' "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
-  [ "$(grep -v -e '^start ' -e '^queued_at ' "$GRM_STATE_DIR/jobs/$holder")" = $'repository org/repo-a\nworkflow two lines' ]
+  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^waited ' -e '^units ' "$GRM_STATE_DIR/jobs/$holder")" = $'repository org/repo-a\nworkflow two lines' ]
 }
 
 @test "the start hook takes the pull request number and title from the event payload" {
@@ -274,7 +274,7 @@ arrived_ago() {
   : > "$GRM_STATE_DIR/durations.lock"
   flock "$GRM_STATE_DIR/durations.lock" sleep 300 < /dev/null > /dev/null 2>&1 3>&- &
   processes+=("$!")
-  wait_for test -n "$(find_lock_holders_for "$GRM_STATE_DIR/durations.lock")"
+  wait_for is_locked "$GRM_STATE_DIR/durations.lock"
   SECONDS=0
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   ((SECONDS <= 3))
@@ -409,4 +409,85 @@ runner_logs() { (cd "$runner/_diag" && find . ! -type d | sort | xargs); }
   until [[ $(< "/proc/$holder/comm") == other ]]; do sleep 0.01; done
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   [ -e "$runner/_diag/Worker_old.log" ]
+}
+
+# Gives $holder the cgroup of an installed runner unit that used $1 CPU seconds.
+fake_unit_cpu() {
+  export GRM_PROC="$BATS_TEST_TMPDIR/proc" GRM_CGROUP="$BATS_TEST_TMPDIR/cgroup"
+  local unit=${2:-/user.slice/grm-runner-repo-a.service}
+  mkdir -p "$GRM_PROC/$holder" "$GRM_CGROUP$unit"
+  printf '0::%s\n' "$unit" > "$GRM_PROC/$holder/cgroup"
+  printf 'usage_usec %s000000\nuser_usec 1\n' "$1" > "$GRM_CGROUP$unit/cpu.stat"
+}
+
+# Replaces what the gates noted in the job's record, with times $1... seconds
+# ago: "NOTE KIND AGO".
+set_notes() {
+  local record=$GRM_STATE_DIR/jobs/$holder now note kind ago
+  now=$(date +%s)
+  sed -i '/^waiting /d; /^waited /d' "$record"
+  for note in "$@"; do
+    read -r note kind ago <<< "$note"
+    printf '%s %s %s\n' "$note" "$kind" "$((now - ago))" >> "$record"
+  done
+}
+
+@test "the completion hook keeps one history line per job, with its working time apart from its waits" {
+  start_holder
+  fake_unit_cpu 100
+  start_pull_request_job
+  arrived_ago 1000
+  # 100 s for slots, 200 for the device, 50 to get the slots back, 30 for load.
+  set_notes 'waited slots 900' 'waiting device 800' 'waited device 600' 'waiting unpark 600' 'waited unpark 550' \
+    'waiting load 500' 'waited load 470'
+  fake_unit_cpu 340
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  run cat "$GRM_STATE_DIR/history.log"
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ feature/x\ 62[0-9]\ 100\ 50\ 200\ 30\ 1\ 240\ -\ CI\ checks$ ]]
+}
+
+@test "waits at the same time count once, and one cut off lasts to the end of the job" {
+  start_holder
+  start_pull_request_job GITHUB_HEAD_REF= GITHUB_REF=refs/heads/main
+  arrived_ago 1000
+  set_notes 'waited slots 1000' 'waiting load 900' 'waiting device 800' 'waited load 700' 'waited device 600' 'waiting device 100'
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  run cat "$GRM_STATE_DIR/history.log"
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ main\ 60[0-9]\ 0\ 0\ 30[0-9]\ 200\ 1\ -\ -\ CI\ checks$ ]]
+}
+
+@test "history has no CPU figure from outside a runner unit or from a restarted one" {
+  for unit in /user.slice/session.scope /user.slice/grm-runner-repo-a.service; do
+    start_holder
+    fake_unit_cpu 100 "$unit"
+    start_pull_request_job
+    fake_unit_cpu 90 "$unit"
+    "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+    [ "$(tail -n 1 "$GRM_STATE_DIR/history.log" | cut -d ' ' -f 14)" = - ]
+  done
+}
+
+@test "a job that was never admitted leaves no history, and GRM_HISTORY_MAX bounds it or turns it off" {
+  start_holder
+  start_pull_request_job
+  sed -i '/^units /d' "$GRM_STATE_DIR/jobs/$holder"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ ! -s "$GRM_STATE_DIR/history.log" ]
+  for run in 1 2 3 4 5; do
+    start_pull_request_job GITHUB_RUN_ID="$run"
+    GRM_HISTORY_MAX=2 "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  done
+  [ "$(cut -d ' ' -f 4 "$GRM_STATE_DIR/history.log" | xargs)" = '4 5' ]
+  rm "$GRM_STATE_DIR/history.log"
+  start_pull_request_job
+  GRM_HISTORY_MAX=0 "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ ! -s "$GRM_STATE_DIR/history.log" ]
+}
+
+@test "a history log that cannot be written never fails the completion hook" {
+  start_holder
+  start_pull_request_job
+  mkdir -p "$GRM_STATE_DIR/history.log"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  ! has_record holding "$holder"
 }

@@ -20,16 +20,27 @@ if ! { is_number "$max_load" && is_uint "$min_mem" && is_uint "$timeout" && is_n
 fi
 [[ $on_timeout == proceed || $on_timeout == fail ]] || usage_error 'wait-for-load: on-timeout must be proceed or fail'
 started=$(date +%s)
+holder=${GRM_SLOTS_HOLDER:-$(find_worker_pid)}
+waiting=0
+# Called when the wait is over, if there was one.
+note_waited() {
+  if ((waiting)); then note_job "$holder" "waited load $(date +%s)"; fi
+}
 while :; do
   metrics=unavailable
   if metrics=$(get_load_and_memory); then
     read -r load available <<< "$metrics"
-    if awk -v current="$load" -v maximum="$max_load" 'BEGIN {exit !(current < maximum)}' && ((available >= min_mem)); then exit 0; fi
+    if awk -v current="$load" -v maximum="$max_load" 'BEGIN {exit !(current < maximum)}' && ((available >= min_mem)); then note_waited; exit 0; fi
   fi
   if (($(date +%s) - started >= timeout)); then
+    note_waited
     warning "wait-for-load: timeout; load/memory: $metrics; required load < $max_load, memory >= $min_mem MB"
     if [[ $on_timeout == fail ]]; then exit 1; fi
     exit 0
+  fi
+  if ((waiting == 0)); then
+    note_job "$holder" "waiting load $started"
+    waiting=1
   fi
   # Leave subsecond test intervals exact; add up to two seconds to normal waits.
   delay=$(awk -v interval="$interval" -v jitter="$((RANDOM % 3))" 'BEGIN {print interval + (interval >= 1 ? jitter : 0)}')

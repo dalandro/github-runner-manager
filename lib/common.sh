@@ -2,7 +2,8 @@
 # Shared configuration and Linux process identity. Bash 4.4+.
 # Precedence: exported environment > sourced config > defaults.
 # GRM_RUNNERS is a Bash array in the config (arrays cannot be exported).
-# Test seam GRM_PROC affects loadavg, meminfo and osrelease only; identities always use /proc.
+# Test seams GRM_PROC (loadavg, meminfo, osrelease and a process's cgroup) and
+# GRM_CGROUP; identities always use /proc.
 
 GRM_ROOT=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
 
@@ -40,7 +41,8 @@ load_config() {
   : "${GRM_WATCHDOG_KILL_ALLOW:=}" "${GRM_UNIT_PREFIX:=grm-runner-}"
   : "${GRM_SYSTEMD_USER_DIR:=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
   : "${GRM_SYSTEMCTL:=systemctl --user}" "${GRM_PROC:=/proc}"
-  : "${GRM_EVENTS_MAX:=500}" "${GRM_DURATIONS_MAX:=1000}"
+  : "${GRM_CGROUP:=/sys/fs/cgroup}"
+  : "${GRM_EVENTS_MAX:=500}" "${GRM_DURATIONS_MAX:=1000}" "${GRM_HISTORY_MAX:=100000}"
   : "${GRM_RUNNER_LOG_DAYS:=14}"
   : "${GRM_UMASK:=077}" "${GRM_LOCK_WAIT:=30}"
   : "${GRM_RELAY_URL:=}" "${GRM_RELAY_SHARE_DETAILS:=0}"
@@ -244,6 +246,78 @@ record_duration() {
   [[ -n ${fields[repository]:-} && -n ${fields[job]:-} && -n ${fields[workflow]:-} ]] || return 0
   append_log_line durations "$GRM_DURATIONS_MAX" \
     "$((now - fields[queued_at])) ${fields[repository]//[[:space:]]/_} ${fields[job]//[[:space:]]/_} ${fields[workflow]}"
+}
+
+# Adds lines to a job's record: what the gates learn about the job while it
+# runs. Best effort; a holder without a record gets none.
+note_job() {
+  local holder=$1 file=$GRM_STATE_DIR/jobs/$1 key='' start=''
+  shift
+  is_uint "$holder" && [[ ! -L $GRM_STATE_DIR/jobs && -f $file && ! -L $file ]] || return 0
+  { read -r key start < "$file"; } 2>/dev/null || true
+  [[ $key == start ]] && is_alive "$holder" "$start" || return 0
+  { printf '%s\n' "$@" >> "$file"; } 2>/dev/null || true
+}
+
+# CPU microseconds used so far by the runner unit a process belongs to, whose
+# jobs run one at a time. Nothing outside such a unit: other work would count.
+get_unit_cpu() {
+  local path
+  path=$(sed -n 's/^0:://p' "$GRM_PROC/$1/cgroup" 2>/dev/null) || return 0
+  [[ ${path##*/} == "$GRM_UNIT_PREFIX"*.service ]] || return 0
+  awk '$1 == "usage_usec" {print $2}' "$GRM_CGROUP$path/cpu.stat" 2>/dev/null || true
+}
+
+# Appends a finished job to the history log, which bin/grm-report reads
+# (docs/job-history.md has the fields). Working time is the time on the host
+# during which the job waited for none of the gates. Only a job that was
+# admitted, with a whole record of this very process, is logged.
+record_history() {
+  local holder=$1 file=$GRM_STATE_DIR/jobs/$1 start line
+  is_uint "$holder" && [[ ! -L $GRM_STATE_DIR/jobs && -f $file && ! -L $file ]] || return 0
+  start=$(get_start_time "$holder")
+  [[ -n $start ]] || return 0
+  line=$(LC_ALL=C awk -v start="$start" -v now="$(date +%s)" -v cpu_now="$(get_unit_cpu "$holder")" '
+    function is_number(value) { return value ~ /^[0-9]+$/ && length(value) <= 18 }
+    function word(key, value) { value = field[key]; gsub(/[ \t]/, "_", value); return value == "" ? "-" : value }
+    function begin(kind, at) {
+      if (kind in since) return
+      since[kind] = at
+      if (waits++ == 0) blocked_since = at
+    }
+    function end(kind, at) {
+      if (!(kind in since)) return
+      wait[kind] += at - since[kind]
+      delete since[kind]
+      if (--waits == 0) blocked += at - blocked_since
+    }
+    NR == 1 { if ($0 != "start " start) exit; whole = 1; next }
+    ($1 == "waiting" || $1 == "waited") && is_number($3) {
+      if ($1 == "waiting") begin($2, $3); else end($2, $3)
+      next
+    }
+    !($1 in field) {
+      field[$1] = substr($0, length($1) + 2)
+      if ($1 == "queued_at" && is_number($2)) begin("slots", $2)
+    }
+    END {
+      if (!whole || !is_number(field["queued_at"]) || !is_number(field["units"])) exit
+      if (field["repository"] == "" || field["job"] == "" || field["workflow"] == "") exit
+      for (kind in since) open[kind]
+      for (kind in open) end(kind, now)
+      working = now - field["queued_at"] - blocked
+      if (working < 0) exit
+      cpu = "-"
+      if (is_number(cpu_now) && is_number(field["cpu"]) && cpu_now - field["cpu"] >= 0)
+        cpu = int((cpu_now - field["cpu"]) / 1000000 + 0.5)
+      branch = field["head_ref"] != "" ? "head_ref" : "ref"
+      sub(/^refs\/heads\//, "", field[branch])
+      print word("repository"), word("job"), word("run_id"), word("run_attempt"), word("event"), word(branch), \
+        working, wait["slots"] + 0, wait["unpark"] + 0, wait["device"] + 0, wait["load"] + 0, \
+        field["units"], cpu, "-", field["workflow"]
+    }' "$file" 2>/dev/null) || return 0
+  [[ -n $line ]] || return 0
+  append_log_line history "$GRM_HISTORY_MAX" "$line"
 }
 
 remove_job_record() {

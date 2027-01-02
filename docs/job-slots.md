@@ -154,6 +154,9 @@ Records appear for jobs that start after the hooks are updated; jobs admitted
 earlier, and holders outside the hooks (`job-slots acquire` by hand), have none
 and show as unknown.
 
+While the job runs, the gates add its units, its CPU use at admission and the
+start and end of each wait, for the [job history](job-history.md).
+
 ## Tool cache clean-up
 
 After each job the completion hook deletes all but the newest `flyctl` version

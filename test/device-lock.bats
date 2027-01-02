@@ -177,3 +177,43 @@ start_signal_child() {
   [ ! -e "$resolved_lock.holder" ]
   flock -n "$resolved_lock" true
 }
+
+# What the gates noted in the job's record, without the times.
+notes() { awk '/^wait(ing|ed) / {print $1, $2}' "$GRM_STATE_DIR/jobs/$holder" | xargs; }
+
+start_recorded_job() {
+  start_holder
+  GITHUB_REPOSITORY=org/repo-b GITHUB_JOB=e2e "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  export GRM_SLOTS_HOLDER=$holder
+}
+
+@test "a wait for the device, and for the slots after it, is noted in the job's record" {
+  mkfifo "$BATS_TEST_TMPDIR/finish"
+  start_recorded_job
+  "$GRM_ROOT/bin/with-device-lock" -- true
+  [ "$(notes)" = 'waited slots' ]
+  start_lock
+  "$GRM_ROOT/bin/with-device-lock" -- true &
+  second=$!; processes+=("$second")
+  wait_for has_record parked "$holder"
+  [ "$(notes)" = 'waited slots waiting device' ]
+  echo finish > "$BATS_TEST_TMPDIR/finish"
+  wait "$second"
+  [ "$(notes)" = 'waited slots waiting device waited device waiting unpark waited unpark' ]
+}
+
+@test "a device wait that times out or is cancelled ends in the job's record" {
+  mkfifo "$BATS_TEST_TMPDIR/finish"
+  start_recorded_job
+  start_lock
+  run "$GRM_ROOT/bin/with-device-lock" --timeout 0.1 -- true
+  [ "$status" -eq 75 ]
+  [ "$(notes)" = 'waited slots waiting device waited device' ]
+  "$GRM_ROOT/bin/with-device-lock" -- true &
+  second=$!; processes+=("$second")
+  second_waits() { [[ $(grep -c '^waiting device' "$GRM_STATE_DIR/jobs/$holder") == 2 ]]; }
+  wait_for second_waits
+  kill -TERM "$second"
+  wait "$second" || true
+  [ "$(notes)" = 'waited slots waiting device waited device waiting device waited device' ]
+}
