@@ -261,12 +261,10 @@ make_flyctl_cache() {
   ! has_record holding "$holder"
 }
 
-# A runner folder with logs, and $holder as its worker, admitted to a slot. As
-# in a real one, bin is a link to the folder of the installed version.
+# A runner folder with logs, and $holder as its worker, admitted to a slot.
 start_worker_with_logs() {
   runner=$BATS_TEST_TMPDIR/runner
-  mkdir -p "$runner/bin.2.0.0" "$runner/_diag/pages" "$runner/_work/repo"
-  ln -s bin.2.0.0 "$runner/bin"
+  mkdir -p "$runner/bin" "$runner/_diag/pages" "$runner/_work/repo"
   # Bash, not sleep: some coreutils refuse to run under another name.
   cp "$BASH" "$runner/bin/Runner.Worker"
   "$runner/bin/Runner.Worker" -c 'sleep 300; :' 3>&- &

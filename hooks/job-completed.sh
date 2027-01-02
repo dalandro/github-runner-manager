@@ -17,15 +17,17 @@ prune_flyctl_cache() {
 prune_runner_logs() {
   local worker runner age keep_minutes
   is_uint "$GRM_RUNNER_LOG_DAYS" && ((GRM_RUNNER_LOG_DAYS > 0)) || return 0
-  # The worker running this job is <runner>/bin.<version>/Runner.Worker.
+  # The worker is <runner>/bin/Runner.Worker, or under bin.<version> where an
+  # update of the runner made bin a link.
   worker=$(readlink "/proc/$holder/exe") && [[ $worker == /*/*/Runner.Worker ]] || return 0
-  runner=${worker%/*/Runner.Worker}
-  [[ -d $runner/_diag && ! -L $runner/_diag ]] || return 0
+  runner=${worker%/*/*}
+  [[ -d $runner/_diag ]] || return 0
   # Keep whatever was written since this job began, however long it ran.
   age=$(ps -o etimes= -p "$holder") && is_uint "${age//[[:space:]]/}" || return 0
   keep_minutes=$((GRM_RUNNER_LOG_DAYS * 1440))
   if ((keep_minutes <= age / 60)); then keep_minutes=$((age / 60 + 1)); fi
-  # -type f leaves links alone, and find does not follow them (-P).
+  # -type f leaves links alone, and find does not follow them (-P), nor a linked
+  # _diag.
   find -P "$runner/_diag" -type f -mmin "+$keep_minutes" -delete
 }
 holder=$(find_worker_pid)
