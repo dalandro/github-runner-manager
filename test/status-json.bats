@@ -162,6 +162,7 @@ fake_proc() {
   mkdir -p "$BATS_TEST_TMPDIR/stubs"
   cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
 #!/usr/bin/env bash
+mount=/
 case "${!#}" in
   "$GRM_RUNNERS_DIR") available=2048;;
   "$GRM_STATE_DIR/build volume") available=3072;;
@@ -186,7 +187,8 @@ SCRIPT
 }
 
 # A host with 700 GiB free on the runners' disk. $1 is the kernel release; the
-# Windows drive has the MiB in $WINDOWS_MB free, and no reading without it.
+# Windows drive has the MiB in $WINDOWS_MB free, and no reading without it. It
+# is a mounted drive unless $WINDOWS_MOUNT names the mount that holds it.
 fake_disks() {
   fake_proc
   unset GRM_DISK_PATH GRM_MIN_DISK_MB
@@ -195,13 +197,14 @@ fake_disks() {
   printf '%s\n' "$1" > "$GRM_PROC/sys/kernel/osrelease"
   cat > "$BATS_TEST_TMPDIR/stubs/df" <<'SCRIPT'
 #!/usr/bin/env bash
+mount=/
 case "${!#}" in
   "$GRM_RUNNERS_DIR") available=716800;;
-  "$GRM_WINDOWS_DRIVE") available=$WINDOWS_MB;;
+  "$GRM_WINDOWS_DRIVE") available=$WINDOWS_MB mount=${WINDOWS_MOUNT:-${GRM_WINDOWS_DRIVE%/}};;
   /chosen) available=5000;;
 esac
 [[ -n $available ]] || exit 1
-printf ' Avail\n %s\n' "$available"
+printf ' Avail Mounted on\n %s %s\n' "$available" "$mount"
 [[ ${!#} != "$GRM_WINDOWS_DRIVE" ]] || exit "${WINDOWS_EXIT:-0}"
 SCRIPT
   chmod +x "$BATS_TEST_TMPDIR/stubs/df"
@@ -227,6 +230,27 @@ disk_json() {
   [ "$output" = '[716800, False, False, 30720]' ]
   GRM_RUNNERS_DIR=/missing WINDOWS_MB=86016 run disk_json
   [ "$output" = '[86016, False, True, 30720]' ]
+}
+
+@test "a Windows drive that cannot be read, or is not a mount, is named in the text status" {
+  fake_disks 6.6.87.2-microsoft-standard-WSL2
+  local unread='free on the Windows drive: unavailable (GRM_WINDOWS_DRIVE did not answer, or is not where a drive is mounted)'
+  WINDOWS_MB='' run "$GRM_ROOT/bin/grm-status"
+  [ "$status" -eq 0 ]
+  grep -Fx "free on the runners' disk: 716800 MiB" <<< "$output"
+  grep -Fx "$unread" <<< "$output"
+  # A plain folder there would show the disk it is on.
+  WINDOWS_MOUNT=/ WINDOWS_MB=5000 run "$GRM_ROOT/bin/grm-status"
+  grep -Fx "free on the runners' disk: 716800 MiB" <<< "$output"
+  grep -Fx "$unread" <<< "$output"
+  WINDOWS_MOUNT=/ WINDOWS_MB=5000 run disk_json
+  [ "$output" = '[716800, False, False, 30720]' ]
+  GRM_WINDOWS_DRIVE="$GRM_WINDOWS_DRIVE/" WINDOWS_MB=5000 run "$GRM_ROOT/bin/grm-status"
+  grep -F 'free on the Windows drive: 5000 MiB' <<< "$output"
+  WINDOWS_MB=900000 run "$GRM_ROOT/bin/grm-status"
+  [[ $output != *'Windows drive'* ]]
+  GRM_WINDOWS_DRIVE='' run "$GRM_ROOT/bin/grm-status"
+  [[ $output != *'Windows drive'* ]]
 }
 
 @test "the Windows drive is not read off WSL, without a drive, or with GRM_DISK_PATH set" {

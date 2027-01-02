@@ -32,14 +32,16 @@ get_lock_state() {
 
 # GNU df prints a heading and the space available to this user in MiB. The time
 # limit is for a network disk that has stopped answering. It covers the reader
-# too: a df stuck in the kernel cannot be killed and keeps the pipe open.
+# too: a df stuck in the kernel cannot be killed and keeps the pipe open. With a
+# second argument the disk must be mounted exactly there.
 get_available_mb() {
   # shellcheck disable=SC2016 # expanded by the inner bash
   LC_ALL=C timeout -k 1 2 bash -c '
     set -o pipefail
-    df --block-size=1048576 --output=avail -- "$1" 2>/dev/null | {
-      read -r _ && read -r available && [[ $available =~ ^[0-9]+$ ]] && printf "%s\n" "$available"
-    }' _ "$1"
+    df --block-size=1048576 --output=avail,target -- "$1" 2>/dev/null | {
+      read -r _ && read -r available mount && [[ $available =~ ^[0-9]+$ ]] &&
+        [[ -z $2 || $mount == "$2" ]] && printf "%s\n" "$available"
+    }' _ "$1" "${2:-}"
 }
 
 is_wsl() {
@@ -49,7 +51,8 @@ is_wsl() {
 
 # "MiB source": the free space and the disk it is on, which the views name
 # without showing its path. The source is configured (GRM_DISK_PATH names
-# another disk than the runners'), runners or windows. On WSL the runners' disk
+# another disk than the runners'), runners, windows, or runners-only when the
+# Windows drive should have been read too and could not be. On WSL the runners' disk
 # is a file on a Windows drive, which can fill up first: unless the operator
 # chose a disk, both are read, at the same time, and the lower counts.
 # An unreadable disk is "- source".
@@ -62,7 +65,7 @@ get_disk() {
   fi
   if [[ -z $GRM_DISK_PATH && -n $GRM_WINDOWS_DRIVE ]] && is_wsl; then
     # Captured first: a df that fails after printing a number is no reading.
-    exec {windows_fd}< <(windows=$(get_available_mb "$GRM_WINDOWS_DRIVE") && printf '%s\n' "$windows")
+    exec {windows_fd}< <(windows=$(get_available_mb "$GRM_WINDOWS_DRIVE" "${GRM_WINDOWS_DRIVE%/}") && printf '%s\n' "$windows")
   fi
   available=$(get_available_mb "$GRM_RUNNERS_DIR") || available=-
   if [[ -n ${windows_fd:-} ]]; then
@@ -71,6 +74,8 @@ get_disk() {
   fi
   if [[ -n $windows ]] && { [[ $available == - ]] || ((windows < available)); }; then
     printf '%s windows\n' "$windows"
+  elif [[ -n ${windows_fd:-} && -z $windows ]]; then
+    printf '%s runners-only\n' "$available"
   else
     printf '%s runners\n' "$available"
   fi
@@ -115,6 +120,9 @@ render_text() {
     printf 'free on the %s: %s MiB (warning: below the minimum of %s MiB)\n' "$disk" "$disk_available" "$min_disk"
   else
     printf 'free on the %s: %s MiB\n' "$disk" "$disk_available"
+  fi
+  if [[ $disk_source == runners-only ]]; then
+    printf 'free on the Windows drive: unavailable (GRM_WINDOWS_DRIVE did not answer, or is not where a drive is mounted)\n'
   fi
 }
 
