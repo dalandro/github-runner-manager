@@ -123,6 +123,8 @@ defmodule DashboardWeb.StatusLiveTest do
 
       assert has_element?(view, "#disk-available", "721 GiB")
       assert has_element?(view, "#disk-available", "Free on the runners' disk")
+      assert has_element?(view, "#disk-available", "minimum 30 GiB")
+      refute has_element?(view, "#disk-available .meter-problem")
       assert has_element?(view, "#gate", "Heavy steps may start")
       refute has_element?(view, "#gate.gate-warn")
       refute has_element?(view, "#quiet")
@@ -586,10 +588,50 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#disk-available", "Free on the GRM_DISK_PATH disk")
   end
 
+  test "low space on the Windows drive is named and amber, without a path", %{conn: conn} do
+    status =
+      Fixtures.idle_status(fn document ->
+        document
+        |> put_in(["host", "disk_available_mb"], 12_400)
+        |> put_in(["host", "disk_windows"], true)
+      end)
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#verdict.verdict-warning", "Nothing running, disk space low")
+    assert has_element?(view, "#disk-available", "Free on the Windows drive")
+    assert has_element?(view, "#disk-available", "12 GiB")
+    assert has_element?(view, "#disk-available .state-queued", "below the minimum")
+    refute html =~ "/mnt"
+  end
+
+  test "a host that sends no disk minimum shows free space alone", %{conn: conn} do
+    status =
+      Fixtures.idle_status(fn document ->
+        update_in(document, ["host"], &Map.drop(&1, ["disk_windows", "min_disk_mb"]))
+      end)
+
+    start_poller(stub({:ok, status}))
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#verdict.verdict-clear")
+    assert has_element?(view, "#disk-available", "Free on the runners' disk")
+    assert has_element?(view, "#disk-available", "721 GiB")
+    refute has_element?(view, "#disk-available", "minimum")
+  end
+
   test "an older host reading shows disk space as unavailable", %{conn: conn} do
     status =
       Fixtures.status(fn document ->
-        update_in(document, ["host"], &Map.drop(&1, ["disk_available_mb", "disk_configured"]))
+        update_in(
+          document,
+          ["host"],
+          &Map.drop(
+            &1,
+            ["disk_available_mb", "disk_configured", "disk_windows", "min_disk_mb"]
+          )
+        )
       end)
 
     start_poller(stub({:ok, status}))

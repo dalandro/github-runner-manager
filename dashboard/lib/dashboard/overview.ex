@@ -126,6 +126,7 @@ defmodule Dashboard.Overview do
     pool = utilisation(status.slots)
     lock = lock_condition(status.device_lock)
     gate = gate_summary(status.host, busy?(status))
+    low_disk? = disk_level(status.host) == :low
 
     jobs = jobs(status.slots)
     slow = Enum.filter(jobs, &JobDetails.slowest?(&1, now))
@@ -133,7 +134,8 @@ defmodule Dashboard.Overview do
     warnings =
       [
         if(gate.state == :holding, do: "heavy steps held"),
-        if(slow != [], do: "#{counted(length(slow), "job")} slower than any recent run")
+        if(slow != [], do: "#{counted(length(slow), "job")} slower than any recent run"),
+        if(low_disk?, do: "disk space low")
       ]
       |> Enum.reject(&is_nil/1)
 
@@ -178,6 +180,7 @@ defmodule Dashboard.Overview do
           do: "#{counted(running, "job")} running, #{pool.free} of #{pool.capacity} units free"
         ),
         if(gate.state == :holding, do: gate.sentence),
+        if(low_disk?, do: low_disk_sentence(status.host)),
         if(slow != [],
           do: "Slower than any recent run: " <> Enum.map_join(slow, ", ", &name_among(&1, jobs))
         )
@@ -206,7 +209,7 @@ defmodule Dashboard.Overview do
           {:waiting, waiting_headline(waiting, on_github)}
 
         warnings != [] ->
-          {:warning, Enum.join(["#{counted(running, "job")} running" | warnings], ", ")}
+          {:warning, Enum.join([running_words(running) | warnings], ", ")}
 
         running > 0 ->
           {:clear, "#{clear}: #{counted(running, "job")} running"}
@@ -239,6 +242,14 @@ defmodule Dashboard.Overview do
         for(%SlotRecord{kind: :holding, holder_pid: pid} <- records, do: pid)
 
     running |> MapSet.new() |> MapSet.difference(MapSet.new(waiting)) |> MapSet.size()
+  end
+
+  defp running_words(0), do: "Nothing running"
+  defp running_words(running), do: "#{counted(running, "job")} running"
+
+  defp low_disk_sentence(host) do
+    "Disk space low: #{format_disk(host.disk_available_mb)} free on the #{disk_name(host)}, " <>
+      "minimum #{format_disk(host.min_disk_mb)}"
   end
 
   defp counted(1, word), do: "1 #{word}"
@@ -536,6 +547,19 @@ defmodule Dashboard.Overview do
   @spec format_memory(non_neg_integer() | nil) :: String.t()
   def format_memory(nil), do: "—"
   def format_memory(megabytes), do: :erlang.float_to_binary(megabytes / 1024, decimals: 1)
+
+  @doc "Free disk space against the minimum; `:unknown` without a reading or a minimum."
+  @spec disk_level(Host.t()) :: :ok | :low | :unknown
+  def disk_level(%Host{disk_available_mb: nil}), do: :unknown
+  def disk_level(%Host{min_disk_mb: nil}), do: :unknown
+  def disk_level(%Host{} = host) when host.disk_available_mb < host.min_disk_mb, do: :low
+  def disk_level(%Host{}), do: :ok
+
+  @doc "The disk the free space is on, never by its path."
+  @spec disk_name(Host.t()) :: String.t()
+  def disk_name(%Host{disk_configured: true}), do: "GRM_DISK_PATH disk"
+  def disk_name(%Host{disk_windows: true}), do: "Windows drive"
+  def disk_name(%Host{}), do: "runners' disk"
 
   @doc "Free disk space for a person: whole GiB, with one decimal below ten."
   @spec format_disk(non_neg_integer() | nil) :: String.t()

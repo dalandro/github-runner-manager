@@ -45,8 +45,10 @@ defmodule Dashboard.Status do
   defmodule Host do
     @moduledoc """
     Load and memory readings with the thresholds `wait-for-load` applies, and
-    the free disk space, which no gate checks. `disk_configured` is true when
-    the operator named the disk; else it is the one the runners are on.
+    the free disk space, which no gate checks, with the minimum to warn below
+    (`nil` for none). `disk_configured` is true when the operator named the
+    disk, `disk_windows` when it is the Windows drive under WSL; else it is the
+    one the runners are on.
     """
     @enforce_keys [:cpus, :load_1m, :max_load, :memory_available_mb, :min_memory_mb]
     defstruct [
@@ -56,7 +58,9 @@ defmodule Dashboard.Status do
       :memory_available_mb,
       :min_memory_mb,
       :disk_available_mb,
-      disk_configured: false
+      :min_disk_mb,
+      disk_configured: false,
+      disk_windows: false
     ]
 
     @type t :: %__MODULE__{
@@ -66,7 +70,9 @@ defmodule Dashboard.Status do
             memory_available_mb: non_neg_integer() | nil,
             min_memory_mb: non_neg_integer() | nil,
             disk_available_mb: non_neg_integer() | nil,
-            disk_configured: boolean()
+            min_disk_mb: non_neg_integer() | nil,
+            disk_configured: boolean(),
+            disk_windows: boolean()
           }
   end
 
@@ -272,7 +278,9 @@ defmodule Dashboard.Status do
       disk_available_mb:
         host |> Map.put_new("disk_available_mb", nil) |> optional_integer!("disk_available_mb"),
       disk_configured:
-        host |> Map.put_new("disk_configured", false) |> boolean!("disk_configured")
+        host |> Map.put_new("disk_configured", false) |> boolean!("disk_configured"),
+      disk_windows: host |> Map.put_new("disk_windows", false) |> boolean!("disk_windows"),
+      min_disk_mb: host |> Map.put_new("min_disk_mb", nil) |> optional_integer!("min_disk_mb")
     }
   end
 

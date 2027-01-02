@@ -642,6 +642,55 @@ defmodule Dashboard.OverviewTest do
     end
   end
 
+  describe "disk_level/1" do
+    test "compares free space with the minimum, and needs both" do
+      level = fn available, minimum ->
+        status =
+          Fixtures.status(fn document ->
+            document
+            |> put_in(["host", "disk_available_mb"], available)
+            |> put_in(["host", "min_disk_mb"], minimum)
+          end)
+
+        Overview.disk_level(status.host)
+      end
+
+      assert level.(30_720, 30_720) == :ok
+      assert level.(30_719, 30_720) == :low
+      assert level.(nil, 30_720) == :unknown
+      assert level.(1, nil) == :unknown
+    end
+  end
+
+  describe "verdict/2 on disk space" do
+    defp low_disk(document), do: put_in(document, ["host", "disk_available_mb"], 12_400)
+
+    defp low_windows_disk(document),
+      do: document |> low_disk() |> put_in(["host", "disk_windows"], true)
+
+    test "low space turns a clear verdict amber and says which disk" do
+      assert %{level: :warning, headline: "Nothing running, disk space low", details: details} =
+               Overview.verdict(Fixtures.idle_status(&low_windows_disk/1), Fixtures.now())
+
+      assert "Disk space low: 12 GiB free on the Windows drive, minimum 30 GiB" in details
+    end
+
+    test "waiting jobs and problems keep the headline; the disk is a detail" do
+      verdict = Overview.verdict(Fixtures.status(&low_disk/1), Fixtures.now())
+      assert verdict.level == :attention
+      refute verdict.headline =~ "disk"
+
+      assert "Disk space low: 12 GiB free on the runners' disk, minimum 30 GiB" in verdict.details
+    end
+
+    test "enough or unknown space says nothing" do
+      for available <- [738_304, nil] do
+        status = Fixtures.idle_status(&put_in(&1, ["host", "disk_available_mb"], available))
+        assert %{level: :clear, details: []} = Overview.verdict(status, Fixtures.now())
+      end
+    end
+  end
+
   describe "format_disk/1" do
     test "drops the decimal once it stops mattering" do
       assert Overview.format_disk(738_304) == "721 GiB"

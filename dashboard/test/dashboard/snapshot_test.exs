@@ -57,7 +57,14 @@ defmodule Dashboard.SnapshotTest do
   test "disk space moving updates the reading without moving the last state change" do
     status = Fixtures.status()
     old = Snapshot.succeed(%Snapshot{}, status, 1_000)
-    sampled = Fixtures.status(&put_in(&1, ["host", "disk_available_mb"], 1024))
+
+    sampled =
+      Fixtures.status(fn document ->
+        document
+        |> put_in(["host", "disk_available_mb"], 1024)
+        |> put_in(["host", "disk_windows"], true)
+      end)
+
     new = Snapshot.succeed(old, sampled, 1_002)
 
     assert Snapshot.changed?(old, new)
