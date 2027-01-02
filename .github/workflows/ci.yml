@@ -18,12 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Lint Bash
-        run: shellcheck bin/* hooks/* lib/*.sh scripts/*.sh test/*.bash
+        run: shellcheck bin/* runner-path/* hooks/* lib/*.sh scripts/*.sh test/*.bash
       - name: Fetch test dependency
         run: scripts/fetch-test-deps.sh
       - name: Check syntax
         run: |
-          for script in bin/* hooks/* lib/*.sh scripts/*.sh test/*.bash; do
+          for script in bin/* runner-path/* hooks/* lib/*.sh scripts/*.sh test/*.bash; do
             bash -n "$script"
           done
       - name: Test

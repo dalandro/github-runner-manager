@@ -2,7 +2,8 @@
 
 Register and label each runner manually first. `grm-install-runner [--enable]
 [--watchdog] name` requires a configured name and existing `run.sh`. It renders
-one user unit: runner directory, run.sh, automatic restart after ten seconds,
+one user unit: runner directory, run.sh with the toolkit's [docker](#docker-volumes)
+first on its PATH, automatic restart after ten seconds,
 SIGINT for graceful runner shutdown, a sixty-second stop timeout and the
 [hardening](#hardening) below. systemd's default control-group cleanup also
 applies when the unit stops; this toolkit does not manage tokens. Units already
@@ -34,6 +35,31 @@ Systemd paths are quoted, escaping backslashes, quotes, specifiers and (for exec
 dollars. `GRM_SYSTEMCTL` is split into an argument array without shell evaluation;
 its executable path cannot contain spaces. Unit installation is not transactional
 with systemctl; a manager failure may leave rendered files for inspection/retry.
+
+## Docker volumes
+
+The runner removes a job's service containers with `docker rm --force <id>`,
+which leaves their anonymous volumes behind: about 60 MB for each job with a
+Postgres service. The job hooks cannot clean up, because the runner creates the
+containers after the job-started hook and removes them before the job-completed
+hook.
+
+So the unit puts `runner-path/` first on the runner's PATH. Its `docker` adds
+`--volumes` to exactly that call, and only when the job worker makes it. Docker
+then removes the container's anonymous volumes and keeps named ones. Every other
+call, and every call from a job's own steps, reaches the real docker as it is.
+
+- The rest of the PATH is the service's own: the user manager's, or the one a
+  drop-in sets with `Environment=PATH=...`.
+- A drop-in that replaces `ExecStart`, or a `PATH` line in the runner's `.env`,
+  bypasses the wrapper. Jobs still run; their volumes stay behind again.
+- On a host without docker, `command -v docker` in a job now finds the wrapper,
+  which fails with "docker: command not found".
+- Volumes left from before stay. `docker volume ls --filter dangling=true` lists
+  every unused one on the host; look before removing any.
+
+To check a runner after installing, run a job with a service container and look
+at its "Stop containers" step: the command names `runner-path/docker`.
 
 ## Upgrading
 
