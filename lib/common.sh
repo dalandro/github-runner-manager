@@ -379,14 +379,26 @@ get_runner_units() {
 # repository's own job logs.
 get_job_units() {
   local entry repository job units extra
+  # Windows line ends turn the whole list into one string.
+  if [[ $(declare -p GRM_JOB_WEIGHTS 2>/dev/null) != 'declare -a'* ]]; then
+    warning 'job-started: GRM_JOB_WEIGHTS is not a list, so no weights apply; check its brackets and line ends'
+    printf '%s\n' "$3"
+    return 0
+  fi
   for entry in "${GRM_JOB_WEIGHTS[@]}"; do
     read -r repository job units extra <<< "$entry"
-    [[ -n $repository && $repository == "$1" ]] || continue
+    [[ -n $repository && ${repository,,} == "${1,,}" ]] || continue
     if ! is_uint "$units" || ((units == 0)) || [[ -n $extra ]]; then
       warning "job-started: GRM_JOB_WEIGHTS: ignoring \"$entry\": not \"owner/repository job-id units\""
       continue
     fi
-    if [[ $job == "$2" ]]; then printf '%s\n' "$units"; return 0; fi
+    [[ $job == "$2" ]] || continue
+    if is_uint "$GRM_SLOTS_CAPACITY" && ((units > GRM_SLOTS_CAPACITY)); then
+      warning "job-started: GRM_JOB_WEIGHTS: \"$entry\" is above the capacity; using $GRM_SLOTS_CAPACITY"
+      units=$GRM_SLOTS_CAPACITY
+    fi
+    printf '%s\n' "$units"
+    return 0
   done
   printf '%s\n' "$3"
 }

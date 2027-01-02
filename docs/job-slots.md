@@ -104,7 +104,8 @@ nothing is installed again or restarted. Running and queued jobs keep the units
 they asked for. Parking, the status views and the dashboard go by those.
 
 The job id is what the runner gives the hook as `GITHUB_JOB`: the key under
-`jobs:`, never its `name:`, in exactly that case.
+`jobs:`, never its `name:`, in exactly that case. The case of the repository does
+not matter.
 
 | Job | `GITHUB_JOB` |
 | --- | --- |
@@ -114,12 +115,22 @@ The job id is what the runner gives the hook as `GITHUB_JOB`: the key under
 
 The first line for a job counts. A line for this repository that cannot be used
 (units missing, `0` or not a whole number, or words left over) puts a warning in
-the job's log and is skipped; the job takes its runner's units. An id that
-matches no job does nothing, without a warning. A weight above the capacity
-enters alone, as above.
+the job's log and is skipped; the job takes its runner's units. A weight above
+the capacity becomes the capacity, with a warning: the job then runs alone.
+
+A misspelled job id does nothing, without a warning: the hook cannot tell it from
+another job's. To see the units a job got, look for `job-slots: admitted` in the
+log of its "Set up runner" step, or at UNITS in `grm-status` while it runs.
 
 `config.env` is Bash: a syntax error in it, such as a missing quote, stops every
-hook and so every job. Check an edit with `bash -n config.env`.
+hook and so every job. Edit a copy, check it and move it into place, so that no
+job reads a half-written file:
+
+```bash
+cp -p config.env config.new.env
+"${EDITOR:-vi}" config.new.env
+bash -n config.new.env && mv config.new.env config.env
+```
 
 ## Job records
 
