@@ -260,3 +260,77 @@ make_flyctl_cache() {
   [ -d "$RUNNER_TOOL_CACHE/flyctl/0.5.9" ]
   ! has_record holding "$holder"
 }
+
+# A runner folder with logs, and $holder as its worker, admitted to a slot. As
+# in a real one, bin is a link to the folder of the installed version.
+start_worker_with_logs() {
+  runner=$BATS_TEST_TMPDIR/runner
+  mkdir -p "$runner/bin.2.0.0" "$runner/_diag/pages" "$runner/_work/repo"
+  ln -s bin.2.0.0 "$runner/bin"
+  cp "$(command -v sleep)" "$runner/bin/Runner.Worker"
+  "$runner/bin/Runner.Worker" 300 3>&- &
+  holder=$!
+  processes+=("$holder")
+  until [[ $(< "/proc/$holder/comm") == Runner.Worker ]]; do sleep 0.01; done
+  GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  touch -d '40 days ago' "$runner/_diag/Worker_old.log" "$runner/_diag/pages/old.log" "$runner/_work/repo/old.log"
+  touch -d '20 days ago' "$runner/_diag/Worker_recent.log"
+  touch "$runner/_diag/Worker_now.log"
+}
+
+runner_logs() { (cd "$runner/_diag" && find . ! -type d | sort | xargs); }
+
+@test "the completion hook deletes its runner's old logs and nothing else" {
+  start_worker_with_logs
+  touch -d '40 days ago' "$BATS_TEST_TMPDIR/outside.log"
+  ln -s "$BATS_TEST_TMPDIR/outside.log" "$runner/_diag/link.log"
+  touch -h -d '40 days ago' "$runner/_diag/link.log"
+  mkdir "$BATS_TEST_TMPDIR/outside"
+  touch -d '40 days ago' "$BATS_TEST_TMPDIR/outside/old.log"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$runner/_diag/folder"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(runner_logs)" = './Worker_now.log ./Worker_recent.log ./folder ./link.log' ]
+  [ -e "$BATS_TEST_TMPDIR/outside.log" ]
+  [ -e "$BATS_TEST_TMPDIR/outside/old.log" ]
+  [ -e "$runner/_work/repo/old.log" ]
+  ! has_record holding "$holder"
+}
+
+@test "the age of deleted runner logs can be changed, and 0 or a bad value keeps them all" {
+  start_worker_with_logs
+  for days in 0 2w; do
+    GRM_RUNNER_LOG_DAYS=$days "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+    [ "$(runner_logs)" = './Worker_now.log ./Worker_old.log ./Worker_recent.log ./pages/old.log' ]
+  done
+  GRM_RUNNER_LOG_DAYS=14 "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(runner_logs)" = ./Worker_now.log ]
+}
+
+@test "logs written since the running job began are kept, however old" {
+  start_worker_with_logs
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho %s\n' "$((35 * 86400))" > "$BATS_TEST_TMPDIR/bin/ps"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ps"
+  touch -d '33 days ago' "$runner/_diag/Worker_this_job.log"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(runner_logs)" = './Worker_now.log ./Worker_recent.log ./Worker_this_job.log' ]
+}
+
+@test "a linked log folder, or a holder that is no runner worker, deletes nothing" {
+  start_worker_with_logs
+  mv "$runner/_diag" "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$runner/_diag"
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ -e "$BATS_TEST_TMPDIR/elsewhere/Worker_old.log" ]
+  ! has_record holding "$holder"
+  rm "$runner/_diag"
+  mv "$BATS_TEST_TMPDIR/elsewhere" "$runner/_diag"
+  kill "$holder"
+  cp "$runner/bin/Runner.Worker" "$runner/bin/other"
+  "$runner/bin/other" 300 3>&- &
+  holder=$!
+  processes+=("$holder")
+  until [[ $(< "/proc/$holder/comm") == other ]]; do sleep 0.01; done
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ -e "$runner/_diag/Worker_old.log" ]
+}

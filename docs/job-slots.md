@@ -127,6 +127,18 @@ because `setup-flyctl` never removes old ones. Folders not named like a version
 are left alone, a symlinked `flyctl` folder is not followed, and a failure
 never blocks releasing the slot.
 
+## Runner log clean-up
+
+The same hook deletes files older than `GRM_RUNNER_LOG_DAYS` (default 30, `0`
+keeps everything) from the `_diag` folder of the runner that ran the job. It
+finds that runner from the running worker process. Links are neither followed
+nor deleted, and nothing written since the job began is touched. There is no
+timer: a runner without jobs keeps its logs. A failure never blocks releasing
+the slot.
+
+The runner itself deletes its `Runner_*` and `Worker_*` logs after 30 days, so
+the default mostly catches what it leaves in subfolders; a lower number frees more.
+
 ## Run durations
 
 Before deleting a job's record, the completion hook appends how long the job
