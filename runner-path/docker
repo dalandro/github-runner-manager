@@ -1,4 +1,5 @@
-#!/usr/bin/env bash
+#!/usr/bin/env -S bash -p
+# grm-docker-wrapper
 # docker, as a runner's jobs find it: this folder comes first on the PATH of
 # an installed runner unit (docs/runner-units.md#docker-volumes).
 #
@@ -9,7 +10,8 @@
 # container's anonymous volumes and keeps named ones. Every other call reaches
 # docker as it is.
 #
-# Stands alone: lib/common.sh would change the umask and read the config.
+# Stands alone: lib/common.sh would change the umask and read the config. -p
+# keeps a step's BASH_ENV and shell options out of docker's output.
 
 is_worker_removal() {
   local parent
@@ -18,14 +20,24 @@ is_worker_removal() {
   [[ $parent == Runner.Worker ]]
 }
 
-# The next docker on PATH. Skips this wrapper in any checkout, so two of them
-# on PATH cannot call each other for ever.
+# Whether a file is this wrapper, by its second line: a link, a copy, a bind
+# mount or the one in another checkout is the wrapper too. The limit is for a
+# program without line ends.
+is_wrapper() {
+  local line=''
+  { IFS= read -r -n 64 _ && IFS= read -r -n 64 line; } 2>/dev/null < "$1"
+  [[ $line == '# grm-docker-wrapper' ]]
+}
+
+# The next docker on PATH that is not this wrapper, which would otherwise call
+# itself for ever.
 find_docker() {
   local candidate
   while IFS= read -r candidate; do
-    [[ $(readlink -f "$candidate") != */runner-path/docker ]] || continue
-    printf '%s\n' "$candidate"
-    return 0
+    if ! is_wrapper "$candidate"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
   done < <(type -aP docker)
   return 1
 }

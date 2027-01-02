@@ -83,12 +83,39 @@ arguments() { grep '^arg' <<< "$output"; }
   [ "$(arguments)" = 'arg <version>' ]
 }
 
+@test "the wrapper never finds itself through copies or without readlink" {
+  setup_docker
+  local copies=$BATS_TEST_TMPDIR/copies result=0 message
+  mkdir -p "$copies/one" "$copies/two" "$BATS_TEST_TMPDIR/tools"
+  cp "$GRM_ROOT/runner-path/docker" "$copies/one/docker"
+  # One file under two names, as a bind mount makes it.
+  ln "$copies/one/docker" "$copies/two/docker"
+  cp "$GRM_ROOT/runner-path/docker" "$BATS_TEST_TMPDIR/tools/docker"
+  PATH="$copies/one:$copies/two:$BATS_TEST_TMPDIR/tools:$PATH" run timeout 10 docker version
+  [ "$status" -eq 0 ]
+  [ "$(arguments)" = 'arg <version>' ]
+  ln -s "$(PATH=$system_path command -v bash)" "$BATS_TEST_TMPDIR/tools/"
+  message=$(PATH="$GRM_ROOT/runner-path:$copies/one:$copies/two:$BATS_TEST_TMPDIR/tools" "$(PATH=$system_path command -v timeout)" 10 docker version 2>&1) || result=$?
+  [ "$result" -eq 127 ]
+  [ "$message" = 'docker: command not found' ]
+}
+
+@test "a step's shell settings do not reach docker's output" {
+  setup_docker
+  echo 'echo from BASH_ENV' > "$BATS_TEST_TMPDIR/settings"
+  # The stand-in is a bash script too, so it must not read them either.
+  sed -i '1s/.*/#!\/bin\/bash -p/' "$BATS_TEST_TMPDIR/real/docker"
+  run env "BASH_ENV=$BATS_TEST_TMPDIR/settings" SHELLOPTS=xtrace "$GRM_ROOT/runner-path/docker" version
+  [ "$status" -eq 0 ]
+  [ "$(grep -v '^pid' <<< "$output")" = 'arg <version>' ]
+}
+
 @test "without docker the wrapper fails like a missing command" {
   setup_docker
   mkdir -p "$BATS_TEST_TMPDIR/tools"
-  ln -s "$(PATH=$system_path command -v bash)" "$(PATH=$system_path command -v readlink)" "$BATS_TEST_TMPDIR/tools/"
+  ln -s "$(PATH=$system_path command -v bash)" "$BATS_TEST_TMPDIR/tools/"
   local message result=0
-  message=$(PATH="$GRM_ROOT/runner-path:$BATS_TEST_TMPDIR/tools" docker version 2>&1) || result=$?
+  message=$(PATH="$GRM_ROOT/runner-path:$BATS_TEST_TMPDIR/tools" "$(PATH=$system_path command -v timeout)" 10 docker version 2>&1) || result=$?
   [ "$result" -eq 127 ]
   [ "$message" = 'docker: command not found' ]
 }
