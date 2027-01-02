@@ -55,6 +55,8 @@ call, and every call from a job's own steps, reaches the real docker as it is.
   bypasses the wrapper. Jobs still run; their volumes stay behind again.
 - On a host without docker, `command -v docker` in a job now finds the wrapper,
   which fails with "docker: command not found".
+- A step whose shell replaces itself with docker (`exec docker rm --force <id>`)
+  looks like the worker, so that container's anonymous volumes go with it.
 - Volumes left from before stay. `docker volume ls --filter dangling=true` lists
   every unused one on the host; look before removing any.
 
@@ -77,7 +79,19 @@ systemctl --user start grm-runner-repo-a.service   # each runner
 A running runner keeps the hook paths it read from `.env` at startup, so a pull
 under it can remove a hook its next job needs. The installer replaces the
 managed `.env` keys, never appends, and never restarts an active unit
-(`--enable` only enables it), so the stop and start are required.
+(`--enable` only enables it), so the stop and start are required. A stopped
+runner installed with `--enable` is started by the installer itself; the last
+step then does nothing.
+
+The pull reaches every runner of the checkout, so all of them are stopped for
+it, but install and start one first. Run a job with a service container, such as
+Postgres, on it and compare `docker volume ls --quiet --filter dangling=true`
+before and after: nothing new may be listed. Then install and start the others.
+
+Rolling back is the same four steps, with the older version checked out instead
+of the pull. Never change the checkout under a running job: it holds the
+`docker` that job uses as well as the hooks, and without it the runner cannot
+remove the job's service containers.
 
 A change to what the hook scripts do, with the same paths (job records came
 this way), reaches each runner at its next job after the pull. Following the
