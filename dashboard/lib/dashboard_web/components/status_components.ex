@@ -1062,7 +1062,7 @@ defmodule DashboardWeb.StatusComponents do
   defp memory_verdict(:unknown), do: "reading unavailable"
 
   defp disk_verdict(:ok), do: "enough"
-  defp disk_verdict(:low), do: "below the minimum"
+  defp disk_verdict(:low), do: "too low"
   defp disk_verdict(:unknown), do: "reading unavailable"
 
   ## Events

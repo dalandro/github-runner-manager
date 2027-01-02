@@ -602,7 +602,7 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#verdict.verdict-warning", "Nothing running, disk space low")
     assert has_element?(view, "#disk-available", "Free on the Windows drive")
     assert has_element?(view, "#disk-available", "12 GiB")
-    assert has_element?(view, "#disk-available .state-queued", "below the minimum")
+    assert has_element?(view, "#disk-available .state-queued", "too low")
     refute html =~ "/mnt"
   end
 
