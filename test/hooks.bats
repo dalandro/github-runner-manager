@@ -267,8 +267,9 @@ start_worker_with_logs() {
   runner=$BATS_TEST_TMPDIR/runner
   mkdir -p "$runner/bin.2.0.0" "$runner/_diag/pages" "$runner/_work/repo"
   ln -s bin.2.0.0 "$runner/bin"
-  cp "$(command -v sleep)" "$runner/bin/Runner.Worker"
-  "$runner/bin/Runner.Worker" 300 3>&- &
+  # Bash, not sleep: some coreutils refuse to run under another name.
+  cp "$BASH" "$runner/bin/Runner.Worker"
+  "$runner/bin/Runner.Worker" -c 'sleep 300; :' 3>&- &
   holder=$!
   processes+=("$holder")
   until [[ $(< "/proc/$holder/comm") == Runner.Worker ]]; do sleep 0.01; done
@@ -325,9 +326,9 @@ runner_logs() { (cd "$runner/_diag" && find . ! -type d | sort | xargs); }
   ! has_record holding "$holder"
   rm "$runner/_diag"
   mv "$BATS_TEST_TMPDIR/elsewhere" "$runner/_diag"
-  kill "$holder"
+  stop_tree "$holder"
   cp "$runner/bin/Runner.Worker" "$runner/bin/other"
-  "$runner/bin/other" 300 3>&- &
+  "$runner/bin/other" -c 'sleep 300; :' 3>&- &
   holder=$!
   processes+=("$holder")
   until [[ $(< "/proc/$holder/comm") == other ]]; do sleep 0.01; done
