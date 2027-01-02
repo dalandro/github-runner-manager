@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/common.sh"
+# Which jobs are worth speeding up, from the history log (docs/job-history.md).
+usage='usage: grm-report [--days N] [--repo NAME|OWNER/NAME] [--waits]'
+days=30 repository='' waits=0
+while (($#)); do
+  case $1 in
+    --days|--repo)
+      (($# >= 2)) || usage_error "grm-report: missing value for $1"
+      case $1 in --days) days=$2;; --repo) repository=$2;; esac
+      shift 2;;
+    --waits) waits=1; shift;;
+    *) usage_error "$usage";;
+  esac
+done
+if ! is_uint "$days" || ((days == 0)); then usage_error "$usage"; fi
+export LC_ALL=C
+rows=20
+log=$GRM_STATE_DIR/history.log
+cpus=$(getconf _NPROCESSORS_ONLN)
+
+# The log's valid lines in the period, tab separated: time, job as shown,
+# working, waits for slots, slots again, device and load, units, CPU seconds.
+read_history() {
+  local history_fd
+  [[ -r $log && -r $GRM_STATE_DIR/history.lock ]] || return 0
+  exec {history_fd}<"$GRM_STATE_DIR/history.lock"
+  flock -s -w "$GRM_LOCK_WAIT" "$history_fd" || { error 'grm-report: the history log stayed locked'; return 75; }
+  REPOSITORY=$repository awk -v since="$(($(date +%s) - days * 86400))" '
+    BEGIN { wanted = ENVIRON["REPOSITORY"]; OFS = "\t" }
+    NF < 16 || $1 !~ /^[0-9]+$/ || $1 < since { next }
+    { for (column = 8; column <= 13; column++) if ($column !~ /^[0-9]+$/) next }
+    { name = $2; sub(/^.*\//, "", name) }
+    wanted != "" && wanted != $2 && wanted != name { next }
+    {
+      workflow = $0
+      for (column = 1; column <= 15; column++) sub(/^[^ ]+ /, "", workflow)
+      gsub(/\t/, " ", workflow)
+      print $1, $2 " " $3 " (" workflow ")", $8, $9, $10, $11, $12, $13, ($14 ~ /^[0-9]+$/ ? $14 : "-")
+    }' "$log"
+  exec {history_fd}<&-
+}
+
+# One line per job: total, runs, median, slowest, units of its newest run,
+# average cores or "-", runs with a CPU figure, job.
+summarise() {
+  sort -t $'\t' -k2,2 -k3,3n | awk -F '\t' -v OFS='\t' '
+    function flush(middle) {
+      if (!runs) return
+      middle = int((runs + 1) / 2)
+      median = runs % 2 ? working[middle] : int((working[middle] + working[middle + 1]) / 2)
+      print total, runs, median, working[runs], units, (measured > 0 ? sprintf("%.1f", cpu / measured) : "-"), cpu_runs, job
+    }
+    $2 != job { flush(); job = $2; runs = total = cpu = measured = cpu_runs = newest = 0 }
+    {
+      working[++runs] = $3
+      total += $3
+      if ($1 >= newest) { newest = $1; units = $8 }
+      if ($9 != "-") { cpu += $9; measured += $3; cpu_runs++ }
+    }
+    END { flush() }' | sort -t $'\t' -k1,1nr -k8,8
+}
+
+# Seconds as 45s, 12m 30s or 3h 05m.
+duration='
+  function duration(seconds) {
+    if (seconds < 60) return seconds "s"
+    if (seconds < 3600) return sprintf("%dm %02ds", seconds / 60, seconds % 60)
+    return sprintf("%dh %02dm", seconds / 3600, seconds % 3600 / 60)
+  }'
+
+history=$(read_history)
+if [[ -z $history ]]; then
+  printf 'No finished jobs in the history of the last %s day(s)%s.\n' "$days" "${repository:+ for $repository}"
+  exit 0
+fi
+summary=$(summarise <<< "$history")
+
+printf 'Jobs by total working time, last %s day(s)%s\n' "$days" "${repository:+, $repository}"
+printf 'Working time only: time spent waiting for slots, the device or load is left out.\n\n'
+awk -F '\t' -v rows="$rows" "$duration"'
+  BEGIN { format = "%9s %5s %9s %9s %6s %6s  %s\n"; printf format, "TOTAL", "RUNS", "MEDIAN", "SLOWEST", "UNITS", "CORES", "JOB" }
+  NR <= rows { printf format, duration($1), $2, duration($3), duration($4), $5, $6, $8 }
+  END { if (NR > rows) printf "... and %d more job(s)\n", NR - rows }' <<< "$summary"
+printf '\nCORES is the average number of CPU cores in use. Work in Docker containers is not\n'
+printf 'in it, and "-" means not measured. Failed and cancelled runs count too.\n'
+
+# One unit stands for an equal share of the cores.
+awk -F '\t' -v cpus="$cpus" -v capacity="$GRM_SLOTS_CAPACITY" '
+  $6 == "-" || $7 < 3 { next }
+  {
+    fitting = int($6 * capacity / cpus + 0.5)
+    if (fitting < 1) fitting = 1
+    if (fitting > capacity) fitting = capacity
+    if (fitting == $5) next
+    if (!found++) printf "\nUnits that may not fit (%d units share %d cores, so one is %.1f)\n\n", capacity, cpus, cpus / capacity
+    printf "  %s: holds %d, its %s cores on average fit %d\n", $8, $5, $6, fitting
+  }
+  END { if (found) print "\nCheck memory and Docker use before changing one: neither is measured here." }' <<< "$summary"
+
+if ((waits)); then
+  printf '\nLongest waits\n\n'
+  awk -F '\t' -v OFS='\t' '{ total = $4 + $5 + $6 + $7; if (total) print total, $4, $5, $6, $7, $1, $2 }' <<< "$history" |
+    sort -t $'\t' -k1,1nr -k6,6nr | awk -F '\t' "$duration"'
+      BEGIN { format = "%9s %9s %11s %9s %9s  %s\n" }
+      NR == 1 { printf format, "WAITED", "SLOTS", "SLOTS AGAIN", "DEVICE", "LOAD", "JOB" }
+      NR <= 10 { printf format, duration($1), duration($2), duration($3), duration($4), duration($5), $7 }
+      END { if (!NR) print "none" }'
+  printf '\nSLOTS AGAIN is getting the units back after a wait for the device.\n'
+fi
