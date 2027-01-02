@@ -275,7 +275,7 @@ start_worker_with_logs() {
   until [[ $(< "/proc/$holder/comm") == Runner.Worker ]]; do sleep 0.01; done
   GRM_JOB_UNITS=1 "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
   touch -d '40 days ago' "$runner/_diag/Worker_old.log" "$runner/_diag/pages/old.log" "$runner/_work/repo/old.log"
-  touch -d '20 days ago' "$runner/_diag/Worker_recent.log"
+  touch -d '10 days ago' "$runner/_diag/Worker_recent.log"
   touch "$runner/_diag/Worker_now.log"
 }
 
@@ -283,6 +283,7 @@ runner_logs() { (cd "$runner/_diag" && find . ! -type d | sort | xargs); }
 
 @test "the completion hook deletes its runner's old logs and nothing else" {
   start_worker_with_logs
+  touch -d '15 days ago' "$runner/_diag/Worker_fortnight.log"
   touch -d '40 days ago' "$BATS_TEST_TMPDIR/outside.log"
   ln -s "$BATS_TEST_TMPDIR/outside.log" "$runner/_diag/link.log"
   touch -h -d '40 days ago' "$runner/_diag/link.log"
@@ -303,7 +304,7 @@ runner_logs() { (cd "$runner/_diag" && find . ! -type d | sort | xargs); }
     GRM_RUNNER_LOG_DAYS=$days "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
     [ "$(runner_logs)" = './Worker_now.log ./Worker_old.log ./Worker_recent.log ./pages/old.log' ]
   done
-  GRM_RUNNER_LOG_DAYS=14 "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  GRM_RUNNER_LOG_DAYS=7 "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   [ "$(runner_logs)" = ./Worker_now.log ]
 }
 

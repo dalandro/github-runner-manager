@@ -129,15 +129,15 @@ never blocks releasing the slot.
 
 ## Runner log clean-up
 
-The same hook deletes files older than `GRM_RUNNER_LOG_DAYS` (default 30, `0`
+The same hook deletes files older than `GRM_RUNNER_LOG_DAYS` (default 14, `0`
 keeps everything) from the `_diag` folder of the runner that ran the job. It
 finds that runner from the running worker process. Links are neither followed
 nor deleted, and nothing written since the job began is touched. There is no
 timer: a runner without jobs keeps its logs. A failure never blocks releasing
 the slot.
 
-The runner itself deletes its `Runner_*` and `Worker_*` logs after 30 days, so
-the default mostly catches what it leaves in subfolders; a lower number frees more.
+The runner itself deletes its `Runner_*` and `Worker_*` logs after 30 days, so a
+number above that only affects what it leaves in subfolders.
 
 ## Run durations
 
