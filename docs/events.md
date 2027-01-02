@@ -24,7 +24,8 @@ The subject is the slot label or repository; whitespace in it becomes `_`.
 The log is advisory. Writing is best effort and never fails a gate. A gate waits
 at most one second for `events.lock` and then drops the event; a full disk loses events, not jobs. It is
 bounded: once it exceeds twice `GRM_EVENTS_MAX` lines (default 500) it is cut
-back to the newest `GRM_EVENTS_MAX`, in place and under the same lock, so the
-file is never replaced under a reader. `GRM_EVENTS_MAX=0` turns it off. Status
+back to the newest `GRM_EVENTS_MAX` under the same lock: the shorter log is
+written aside and renamed over, so a cut-back that is stopped loses nothing and a
+reader keeps the file it opened. `GRM_EVENTS_MAX=0` turns it off. Status
 commands only read it; a reap seen by `status` is not logged because status
 never writes.

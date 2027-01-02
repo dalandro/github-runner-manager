@@ -146,6 +146,7 @@ installed. Nothing is fetched over the network.
 ```text
 start 18232718
 queued_at 1767268692
+arrived 182327
 repository org/repo-a
 workflow CI
 ref refs/pull/7/merge
@@ -154,7 +155,8 @@ pull_request_title Add the thing
 ```
 
 The first line is the holder's start ticks, so a record never passes to a later
-process with the same pid; `queued_at` is when the hook ran. Values lose control
+process with the same pid; `queued_at` is when the hook ran,
+and `arrived` the same in seconds since boot, which no clock change can move. Values lose control
 characters and are cut at 256 characters. The file is written aside and renamed
 over, with the mode of the other state files (`GRM_UMASK`). The completion hook deletes it,
 and every start hook deletes records whose process is gone. Writing is best
@@ -217,5 +219,5 @@ same repository, job and workflow
 ([`recent_durations`](status-json.md#schema-version-1)); the dashboard turns them
 into an estimate. The log is written like the [event log](events.md): best
 effort under `durations.lock`, never failing a hook, waiting at most one second
-for the lock, and cut back in place to the newest `GRM_DURATIONS_MAX` lines
+for the lock, and cut back to the newest `GRM_DURATIONS_MAX` lines
 (default 1000) once it passes twice that. `GRM_DURATIONS_MAX=0` turns it off.

@@ -217,3 +217,15 @@ start_recorded_job() {
   wait "$second" || true
   [ "$(notes)" = 'waited slots waiting device waited device waiting device waited device' ]
 }
+
+@test "a device wait ends in the job's record when the slots cannot be parked" {
+  mkfifo "$BATS_TEST_TMPDIR/finish"
+  start_recorded_job
+  start_lock
+  flock "$GRM_STATE_DIR/slots/lock" sleep 300 < /dev/null > /dev/null 2>&1 3>&- &
+  processes+=("$!")
+  wait_for is_locked "$GRM_STATE_DIR/slots/lock"
+  GRM_LOCK_WAIT=1 run "$GRM_ROOT/bin/with-device-lock" -- true
+  [ "$status" -eq 75 ]
+  [ "$(notes)" = 'waited slots waiting device waited device' ]
+}

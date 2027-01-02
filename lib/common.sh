@@ -124,24 +124,30 @@ log_event() {
 # Append "epoch line" to $GRM_STATE_DIR/<name>.log, kept to the newest <max>
 # lines once it passes twice that; a max of 0 turns the log off. Best effort:
 # logging never fails a gate or hook, and a line is dropped when the log stays
-# locked for a second, so a stuck reader cannot stall one. The log is
-# rewritten in place under <name>.lock, never replaced.
-append_log_line() {
-  local name=$1 max=$2 line=$3 log=$GRM_STATE_DIR/$1.log log_lock_fd count kept
+# locked for a second, so a stuck reader cannot stall one.
+append_log_line() { write_log_line "$@" 2>/dev/null || true; }
+
+# The same, but fails when the line was not written. The cut-back is written
+# aside under <name>.lock and renamed over the log, so that one cut short
+# leaves the whole log, and a reader keeps the file it opened.
+write_log_line() {
+  local name=$1 max=$2 line=$3 log=$GRM_STATE_DIR/$1.log log_lock_fd count
   if ! is_uint "$max" || ((max == 0)); then return 0; fi
+  # Each step is checked: errexit does not apply in a subshell tested by ||.
   (
-    mkdir -p "$GRM_STATE_DIR"
-    exec {log_lock_fd}<>"$GRM_STATE_DIR/$name.lock"
-    flock -w 1 "$log_lock_fd" || exit 0
+    mkdir -p "$GRM_STATE_DIR" && exec {log_lock_fd}<>"$GRM_STATE_DIR/$name.lock" || exit 1
+    flock -w 1 "$log_lock_fd" || exit 1
     # Never write through a symlink or into anything but a plain file.
-    [[ ! -L $log && (! -e $log || -f $log) ]] || exit 0
-    printf '%s %s\n' "$(date +%s)" "$line" >> "$log"
+    [[ ! -L $log && (! -e $log || -f $log) ]] || exit 1
+    printf '%s %s\n' "$(date +%s)" "$line" >> "$log" || exit 1
     count=$(wc -l < "$log")
     if ((count > max * 2)); then
-      kept=$(tail -n "$max" "$log")
-      printf '%s\n' "$kept" > "$log"
+      temporary=$(mktemp "$log.XXXXXX") || exit 0
+      if ! { chmod "$GRM_FILE_MODE" "$temporary" && tail -n "$max" "$log" > "$temporary" && mv -fT "$temporary" "$log"; }; then
+        rm -f "$temporary"
+      fi
     fi
-  ) 2>/dev/null || true
+  )
 }
 
 # Job records: what a runner job hook knows about its job, for the status views
@@ -160,7 +166,7 @@ write_job_record() {
     reap_job_records "$directory"
     temporary=$(mktemp "$directory/.record.XXXXXX") || exit 0
     if chmod "$GRM_FILE_MODE" "$temporary" && {
-      printf 'start %s\nqueued_at %s\n' "$start" "$(date +%s)"
+      printf 'start %s\nqueued_at %s\narrived %s\n' "$start" "$(date +%s)" "$(get_uptime)"
       job_record_line repository "${GITHUB_REPOSITORY:-}"
       job_record_line workflow "${GITHUB_WORKFLOW:-}"
       job_record_line job "${GITHUB_JOB:-}"
@@ -268,56 +274,86 @@ get_unit_cpu() {
   awk '$1 == "usage_usec" {print $2}' "$GRM_CGROUP$path/cpu.stat" 2>/dev/null || true
 }
 
+# Seconds since boot. Durations in the history use it: the wall clock can step.
+get_uptime() {
+  local uptime
+  read -r uptime _ < /proc/uptime
+  printf '%s\n' "${uptime%.*}"
+}
+
+# A gate that makes job $1 wait for $2 (device, unpark or load) notes when it
+# starts and when it is over; a gate has one wait at a time. end_wait does
+# nothing when none is open, so an EXIT trap can call it. A gate whose caller is
+# gone leaves the wait open: the job may have gone on without it.
+open_wait=''
+begin_wait() {
+  open_wait=$2
+  note_job "$1" "waiting $2 $(get_uptime) $$"
+}
+end_wait() {
+  local stat
+  local -a fields
+  [[ -n $open_wait ]] || return 0
+  { IFS= read -r stat < "/proc/$$/stat"; } 2>/dev/null || return 0
+  read -r -a fields <<< "${stat##*) }"
+  if [[ ${fields[1]} == "$PPID" ]]; then note_job "$1" "waited $open_wait $(get_uptime) $$"; fi
+  open_wait=''
+}
+
 # Appends a finished job to the history log, which bin/grm-report reads
 # (docs/job-history.md has the fields). Working time is the time on the host
-# during which the job waited for none of the gates. Only a job that was
-# admitted, with a whole record of this very process, is logged.
+# during which the job waited for none of the gates, and is unknown when a wait
+# never ended. Only a job that was admitted, with a whole record of this very
+# process, is logged; one that should be and cannot is counted.
 record_history() {
   local holder=$1 file=$GRM_STATE_DIR/jobs/$1 start line
   is_uint "$holder" && [[ ! -L $GRM_STATE_DIR/jobs && -f $file && ! -L $file ]] || return 0
   start=$(get_start_time "$holder")
   [[ -n $start ]] || return 0
-  line=$(LC_ALL=C awk -v start="$start" -v now="$(date +%s)" -v cpu_now="$(get_unit_cpu "$holder")" '
+  line=$(LC_ALL=C awk -v start="$start" -v now="$(get_uptime)" -v cpu_now="$(get_unit_cpu "$holder")" '
     function is_number(value) { return value ~ /^[0-9]+$/ && length(value) <= 18 }
     function word(key, value) { value = field[key]; gsub(/[ \t]/, "_", value); return value == "" ? "-" : value }
-    function begin(kind, at) {
-      if (kind in since) return
-      since[kind] = at
-      if (waits++ == 0) blocked_since = at
+    # Of any number of waits at once, the time counts once: per kind and in all.
+    function begin(kind, waiter, at) {
+      if ((kind, waiter) in waiting) return
+      waiting[kind, waiter]
+      if (open[kind]++ == 0) since[kind] = at
+      if (all_open++ == 0) all_since = at
     }
-    function end(kind, at) {
-      if (!(kind in since)) return
-      wait[kind] += at - since[kind]
-      delete since[kind]
-      if (--waits == 0) blocked += at - blocked_since
+    function end(kind, waiter, at) {
+      if (!((kind, waiter) in waiting)) return
+      delete waiting[kind, waiter]
+      if (--open[kind] == 0) wait[kind] += at - since[kind]
+      if (--all_open == 0) waited += at - all_since
     }
     NR == 1 { if ($0 != "start " start) exit; whole = 1; next }
     ($1 == "waiting" || $1 == "waited") && is_number($3) {
-      if ($1 == "waiting") begin($2, $3); else end($2, $3)
+      if ($1 == "waiting") begin($2, $4, $3); else end($2, $4, $3)
       next
     }
     !($1 in field) {
       field[$1] = substr($0, length($1) + 2)
-      if ($1 == "queued_at" && is_number($2)) begin("slots", $2)
+      if ($1 == "arrived" && is_number($2)) begin("slots", "", $2)
     }
     END {
-      if (!whole || !is_number(field["queued_at"]) || !is_number(field["units"])) exit
+      if (!whole || !("units" in field)) exit
       if (field["repository"] == "" || field["job"] == "" || field["workflow"] == "") exit
-      for (kind in since) open[kind]
-      for (kind in open) end(kind, now)
-      working = now - field["queued_at"] - blocked
-      if (working < 0) exit
+      waited += 0
+      working = now - field["arrived"] - waited
+      if (!is_number(field["arrived"]) || all_open || waited < 0 || working < 0) working = waited = "-"
       cpu = "-"
       if (is_number(cpu_now) && is_number(field["cpu"]) && cpu_now - field["cpu"] >= 0)
         cpu = int((cpu_now - field["cpu"]) / 1000000 + 0.5)
       branch = field["head_ref"] != "" ? "head_ref" : "ref"
       sub(/^refs\/heads\//, "", field[branch])
       print word("repository"), word("job"), word("run_id"), word("run_attempt"), word("event"), word(branch), \
-        working, wait["slots"] + 0, wait["unpark"] + 0, wait["device"] + 0, wait["load"] + 0, \
-        field["units"], cpu, "-", field["workflow"]
-    }' "$file" 2>/dev/null) || return 0
+        working, waited, \
+        wait["slots"] + 0, wait["unpark"] + 0, wait["device"] + 0, wait["load"] + 0, \
+        word("units"), cpu, "-", field["workflow"]
+    }' "$file" 2>/dev/null) || line='- - - - - - - - - - - - - - - -'
   [[ -n $line ]] || return 0
-  append_log_line history "$GRM_HISTORY_MAX" "$line"
+  write_log_line history "$GRM_HISTORY_MAX" "$line" 2>/dev/null ||
+    { date +%s >> "$GRM_STATE_DIR/history.missed"; } 2>/dev/null || true
 }
 
 remove_job_record() {

@@ -55,3 +55,42 @@ fake_load() {
   "$GRM_ROOT/bin/wait-for-load" --max-load 0 --timeout 1 --interval 0.1
   [ "$(awk '$2 == "load" {print $1}' "$GRM_STATE_DIR/jobs/$holder" | xargs)" = 'waiting waited' ]
 }
+
+@test "a cancelled wait ends in the job's record, and the signal still ends the program" {
+  sleep 300 3>&- &
+  holder=$!
+  processes+=("$holder")
+  "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  export GRM_SLOTS_HOLDER=$holder
+  "$GRM_ROOT/bin/wait-for-load" --max-load 0 --interval 30 3>&- &
+  waiter=$!
+  processes+=("$waiter")
+  wait_for grep -q '^waiting load' "$GRM_STATE_DIR/jobs/$holder"
+  wait_for pgrep -P "$waiter" sleep
+  SECONDS=0 result=0
+  kill -TERM "$waiter"
+  wait "$waiter" || result=$?
+  [ "$result" -eq 143 ]
+  ((SECONDS <= 5))
+  grep -q '^waited load' "$GRM_STATE_DIR/jobs/$holder"
+}
+
+@test "a wait whose step is gone is not closed: what ran meanwhile is unknown" {
+  sleep 300 3>&- &
+  holder=$!
+  processes+=("$holder")
+  "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  fake_load 8 4194304
+  GRM_SLOTS_HOLDER=$holder bash -c '"$1/bin/wait-for-load" --max-load 1 --interval 0.05 & echo $! > "$2"; sleep 300' \
+    _ "$GRM_ROOT" "$BATS_TEST_TMPDIR/waiter" > /dev/null 2>&1 3>&- &
+  step=$!
+  processes+=("$step")
+  wait_for grep -q '^waiting load' "$GRM_STATE_DIR/jobs/$holder"
+  kill -KILL "$step"
+  wait "$step" || true
+  waiter=$(< "$BATS_TEST_TMPDIR/waiter")
+  printf '0.5 0 0 1/1 1\n' > "$GRM_PROC/loadavg"
+  waiter_is_gone() { ! kill -0 "$waiter" 2>/dev/null; }
+  wait_for waiter_is_gone
+  ! grep -q '^waited load' "$GRM_STATE_DIR/jobs/$holder"
+}

@@ -217,7 +217,7 @@ while :; do
     fi
     if [[ $command == acquire ]]; then
       cpu=$(get_unit_cpu "$holder")
-      note_job "$holder" "waited slots $now" "units $units" ${cpu:+"cpu $cpu"}
+      note_job "$holder" "waited slots $(get_uptime)" "units $units" ${cpu:+"cpu $cpu"}
     fi
     notice "job-slots: admitted $holder ($units units); used $((used + units))/$GRM_SLOTS_CAPACITY"
     exit 0

@@ -27,6 +27,7 @@ wrapper_start=$(get_start_time "$$")
 # Invoked only from the EXIT trap.
 # shellcheck disable=SC2329
 cleanup() {
+  end_wait "${holder:-}"
   if [[ -n $timer ]]; then kill "$timer" 2>/dev/null || true; wait "$timer" 2>/dev/null || true; fi
   if ((wrote_holder)); then
     rm -f "$lock.holder"
@@ -81,7 +82,7 @@ parked=0
 if ! flock -n "$lock_fd"; then
   notice "with-device-lock: waiting for $lock; held by another job (grm-status shows which)"
   log_event lock-wait "$repository" "device busy"
-  note_job "$holder" "waiting device $(date +%s)"
+  begin_wait "$holder" device
   if [[ $GRM_DEVICE_LOCK_PARK != 0 && -n $holder ]]; then
     "$GRM_ROOT/bin/job-slots" park --holder "$holder" {lock_fd}>&-
     parked=1
@@ -91,7 +92,7 @@ if ! flock -n "$lock_fd"; then
   child_start=$(get_start_time "$child")
   if ((cancel)); then stop_child; fi
   wait_child
-  note_job "$holder" "waited device $(date +%s)"
+  end_wait "$holder"
   if ((cancel)); then exit "$cancel"; fi
   if ((result != 0)); then
     error "with-device-lock: timed out after ${timeout}s waiting for $lock; held by another job (grm-status shows which)"
@@ -111,13 +112,13 @@ wrote_holder=1
 log_event lock-acquire "$repository" "job ${GITHUB_JOB:-unknown}"
 phase=running
 if ((parked)); then
-  note_job "$holder" "waiting unpark $(date +%s)"
+  begin_wait "$holder" unpark
   ( trap - INT QUIT; exec "$GRM_ROOT/bin/job-slots" unpark --holder "$holder" ) {lock_fd}>&- &
   child=$!
   child_start=$(get_start_time "$child")
   if ((cancel)); then stop_child; fi
   wait_child
-  note_job "$holder" "waited unpark $(date +%s)"
+  end_wait "$holder"
   if ((cancel)); then exit "$cancel"; fi
   ((result == 0)) || exit "$result"
 fi

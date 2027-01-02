@@ -142,7 +142,7 @@ start_pull_request_job() {
   source "$GRM_ROOT/lib/common.sh"
   [ "$(head -n 1 "$record")" = "start $(get_start_time "$holder")" ]
   [[ $(sed -n 's/^queued_at //p' "$record") =~ ^[0-9]+$ ]]
-  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^waited ' -e '^units ' "$record")" = "$(cat <<'RECORD'
+  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^arrived ' -e '^waited ' -e '^units ' "$record")" = "$(cat <<'RECORD'
 repository org/repo-a
 workflow CI checks
 job test
@@ -166,7 +166,7 @@ RECORD
 @test "the start hook records only what the job has, on one line per field" {
   start_holder
   GRM_JOB_UNITS=1 GITHUB_REPOSITORY=org/repo-a GITHUB_WORKFLOW=$'two\nlines' "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
-  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^waited ' -e '^units ' "$GRM_STATE_DIR/jobs/$holder")" = $'repository org/repo-a\nworkflow two lines' ]
+  [ "$(grep -v -e '^start ' -e '^queued_at ' -e '^arrived ' -e '^waited ' -e '^units ' "$GRM_STATE_DIR/jobs/$holder")" = $'repository org/repo-a\nworkflow two lines' ]
 }
 
 @test "the start hook takes the pull request number and title from the event payload" {
@@ -448,15 +448,16 @@ fake_unit_cpu() {
   printf 'usage_usec %s000000\nuser_usec 1\n' "$1" > "$GRM_CGROUP$unit/cpu.stat"
 }
 
-# Replaces what the gates noted in the job's record, with times $1... seconds
-# ago: "NOTE KIND AGO".
-set_notes() {
-  local record=$GRM_STATE_DIR/jobs/$holder now note kind ago
-  now=$(date +%s)
-  sed -i '/^waiting /d; /^waited /d' "$record"
-  for note in "$@"; do
-    read -r note kind ago <<< "$note"
-    printf '%s %s %s\n' "$note" "$kind" "$((now - ago))" >> "$record"
+# Replaces when the job arrived and what the gates noted in its record: $1 is
+# how many seconds ago it arrived, the others "NOTE KIND AGO [WAITER]".
+set_times() {
+  local record=$GRM_STATE_DIR/jobs/$holder now note kind ago waiter
+  read -r now _ < /proc/uptime
+  now=${now%.*}
+  sed -i "/^waiting /d; /^waited /d; s/^arrived .*/arrived $((now - $1))/" "$record"
+  for note in "${@:2}"; do
+    read -r note kind ago waiter <<< "$note"
+    printf '%s\n' "$note $kind $((now - ago))${waiter:+ $waiter}" >> "$record"
   done
 }
 
@@ -464,24 +465,42 @@ set_notes() {
   start_holder
   fake_unit_cpu 100
   start_pull_request_job
-  arrived_ago 1000
   # 100 s for slots, 200 for the device, 50 to get the slots back, 30 for load.
-  set_notes 'waited slots 900' 'waiting device 800' 'waited device 600' 'waiting unpark 600' 'waited unpark 550' \
-    'waiting load 500' 'waited load 470'
+  set_times 1000 'waited slots 900' 'waiting device 800 7' 'waited device 600 7' 'waiting unpark 600 7' \
+    'waited unpark 550 7' 'waiting load 500 8' 'waited load 470 8'
   fake_unit_cpu 340
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   run cat "$GRM_STATE_DIR/history.log"
-  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ feature/x\ 62[0-9]\ 100\ 50\ 200\ 30\ 1\ 240\ -\ CI\ checks$ ]]
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ feature/x\ 62[0-9]\ 380\ 100\ 50\ 200\ 30\ 1\ 240\ -\ CI\ checks$ ]]
 }
 
-@test "waits at the same time count once, and one cut off lasts to the end of the job" {
+@test "waits at the same time count once, of different kinds or the same" {
   start_holder
   start_pull_request_job GITHUB_HEAD_REF= GITHUB_REF=refs/heads/main
-  arrived_ago 1000
-  set_notes 'waited slots 1000' 'waiting load 900' 'waiting device 800' 'waited load 700' 'waited device 600' 'waiting device 100'
+  set_times 1000 'waited slots 1000' 'waiting load 900 7' 'waiting device 800 8' 'waited load 700 7' \
+    'waiting device 650 9' 'waited device 600 8' 'waited device 500 9'
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   run cat "$GRM_STATE_DIR/history.log"
-  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ main\ 60[0-9]\ 0\ 0\ 30[0-9]\ 200\ 1\ -\ -\ CI\ checks$ ]]
+  [[ $output =~ ^[0-9]+\ org/repo-a\ test\ 1001\ 2\ pull_request\ main\ 60[0-9]\ 400\ 0\ 0\ 300\ 200\ 1\ -\ -\ CI\ checks$ ]]
+}
+
+@test "a wait that never ended leaves the working time unknown, not wrong" {
+  start_holder
+  start_pull_request_job
+  set_times 1000 'waited slots 1000' 'waiting device 100 7'
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(cut -d ' ' -f 8-9 "$GRM_STATE_DIR/history.log")" = '- -' ]
+}
+
+@test "a wall clock that steps back does not touch the times in the history" {
+  start_holder
+  start_pull_request_job
+  set_times 20 'waited slots 15'
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho 1000\n' > "$BATS_TEST_TMPDIR/bin/date"
+  chmod +x "$BATS_TEST_TMPDIR/bin/date"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [[ $(< "$GRM_STATE_DIR/history.log") =~ ^1000\ .*\ feature/x\ 1[5-9]\ 5\ 5\ 0\ 0\ 0\ 1\  ]]
 }
 
 @test "history has no CPU figure from outside a runner unit or from a restarted one" {
@@ -491,7 +510,7 @@ set_notes() {
     start_pull_request_job
     fake_unit_cpu 90 "$unit"
     "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
-    [ "$(tail -n 1 "$GRM_STATE_DIR/history.log" | cut -d ' ' -f 14)" = - ]
+    [ "$(tail -n 1 "$GRM_STATE_DIR/history.log" | cut -d ' ' -f 15)" = - ]
   done
 }
 
@@ -512,10 +531,23 @@ set_notes() {
   [ ! -s "$GRM_STATE_DIR/history.log" ]
 }
 
-@test "a history log that cannot be written never fails the completion hook" {
+@test "a history line that cannot be written is counted and never fails the completion hook" {
   start_holder
   start_pull_request_job
   mkdir -p "$GRM_STATE_DIR/history.log"
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   ! has_record holding "$holder"
+  [ "$(wc -l < "$GRM_STATE_DIR/history.missed")" -eq 1 ]
+}
+
+@test "a cut-back that fails keeps the whole log" {
+  start_holder
+  start_pull_request_job
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/tail"
+  chmod +x "$BATS_TEST_TMPDIR/bin/tail"
+  printf '%s\n' 1 2 3 4 > "$GRM_STATE_DIR/history.log"
+  GRM_HISTORY_MAX=2 PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+  [ "$(wc -l < "$GRM_STATE_DIR/history.log")" -eq 5 ]
+  [ -z "$(find "$GRM_STATE_DIR" -maxdepth 1 -name 'history.log.*')" ]
 }
