@@ -27,11 +27,11 @@ write_job_weights() {
   { echo 'GRM_JOB_WEIGHTS=('; printf '  "%s"\n' "$@"; echo ')'; } > "$GRM_CONFIG"
 }
 
-# Runs the start hook for a new $holder as job $1 of org/repo-a, on a runner
+# Runs the start hook for a new $holder as job $1 of $2 (org/repo-a), on a runner
 # installed with 2 units. Its output is in $output, its units in $units.
 start_weighted_job() {
   start_holder
-  GRM_JOB_UNITS=2 GITHUB_REPOSITORY=org/repo-a GITHUB_JOB=$1 run "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  GRM_JOB_UNITS=2 GITHUB_REPOSITORY=${2-org/repo-a} GITHUB_JOB=$1 run "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
   [ "$status" -eq 0 ]
   units=$("$GRM_ROOT/bin/job-slots" status --raw | awk -v holder="$holder" '$3 == holder {print $7}')
   "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
@@ -60,6 +60,34 @@ start_weighted_job() {
   : > "$GRM_CONFIG"
   start_weighted_job lint
   [ "$units" -eq 2 ]
+  [[ $output != *'::warning::'* ]]
+}
+
+@test "a weight applies whatever the case of the repository, and never to a job without one" {
+  write_job_weights 'Org/Repo-A lint 1' ''
+  start_weighted_job lint
+  [ "$units" -eq 1 ]
+  start_weighted_job lint ''
+  [ "$units" -eq 2 ]
+  [[ $output != *'::warning::'* ]]
+}
+
+@test "a weight above the capacity warns and becomes the capacity" {
+  write_job_weights 'org/repo-a lint 20' 'org/repo-a build-apk 4'
+  start_weighted_job lint
+  [ "$units" -eq 4 ]
+  [[ $output == *'::warning::job-started: GRM_JOB_WEIGHTS: "org/repo-a lint 20" is above the capacity; using 4'* ]]
+  start_weighted_job build-apk
+  [ "$units" -eq 4 ]
+  [[ $output != *'::warning::'* ]]
+}
+
+@test "weights that are no Bash list, as with Windows line ends, warn without naming them" {
+  write_job_weights 'org/secret lint 1' 'org/repo-a lint 1'
+  sed -i 's/$/\r/' "$GRM_CONFIG"
+  start_weighted_job lint
+  [ "$units" -eq 2 ]
+  [[ $output == *'::warning::job-started: GRM_JOB_WEIGHTS is not a list'* && $output != *secret* ]]
 }
 
 @test "a weight that cannot be used warns, falls back and never fails the job" {
