@@ -86,6 +86,52 @@ The guarantee is accounting, not hard quotas; a stuck live holder remains until
 it exits or the operator releases it. Reboot clears process identities; do not
 share state between machines. Exit 2 means usage/configuration error.
 
+## Job weights
+
+A runner's units (`GRM_RUNNERS`, installed as `GRM_JOB_UNITS`) apply to every job
+it runs. List the jobs that differ in `GRM_JOB_WEIGHTS` in `config.env`, one line
+each, owner/repository, job id and units:
+
+```bash
+GRM_JOB_WEIGHTS=(
+  "org/repo-a lint 1"
+  "org/repo-b build-apk 2"
+)
+```
+
+The start hook reads the file for every job, so an edit applies to the next job;
+nothing is installed again or restarted. Running and queued jobs keep the units
+they asked for. Parking, the status views and the dashboard go by those.
+
+The job id is what the runner gives the hook as `GITHUB_JOB`: the key under
+`jobs:`, never its `name:`, in exactly that case. The case of the repository does
+not matter.
+
+| Job | `GITHUB_JOB` |
+| --- | --- |
+| Matrix job | The key, the same for every leg. Legs cannot have their own weights. |
+| Job in a reused workflow (`uses: ./.github/workflows/build.yml`) | The key in the reused file, not the key of the job that calls it. `GITHUB_WORKFLOW` is the calling workflow's name. |
+| Two workflows with the same job key in one repository | The same id, so one weight for both. |
+
+The first line for a job counts. A line for this repository that cannot be used
+(units missing, `0` or not a whole number, or words left over) puts a warning in
+the job's log and is skipped; the job takes its runner's units. A weight above
+the capacity becomes the capacity, with a warning: the job then runs alone.
+
+A misspelled job id does nothing, without a warning: the hook cannot tell it from
+another job's. To see the units a job got, look for `job-slots: admitted` in the
+log of its "Set up runner" step, or at UNITS in `grm-status` while it runs.
+
+`config.env` is Bash: a syntax error in it, such as a missing quote, stops every
+hook and so every job. Edit a copy, check it and move it into place, so that no
+job reads a half-written file:
+
+```bash
+cp -p config.env config.new.env
+"${EDITOR:-vi}" config.new.env
+bash -n config.new.env && mv config.new.env config.env
+```
+
 ## Job records
 
 The start hook also writes what the runner tells it about the job to

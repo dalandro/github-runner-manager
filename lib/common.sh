@@ -45,6 +45,7 @@ load_config() {
   : "${GRM_UMASK:=077}" "${GRM_LOCK_WAIT:=30}"
   : "${GRM_RELAY_URL:=}" "${GRM_RELAY_SHARE_DETAILS:=0}"
   : "${GRM_RELAY_TOKEN_FILE:=${XDG_CONFIG_HOME:-$HOME/.config}/grm/relay-token}"
+  if ! declare -p GRM_JOB_WEIGHTS &>/dev/null; then GRM_JOB_WEIGHTS=(); fi
 }
 load_config
 
@@ -297,6 +298,35 @@ get_runner_units() {
     return 0
   done
   usage_error "unknown runner: $1"
+}
+
+# The units for job $2 of repository $1: its GRM_JOB_WEIGHTS line, else $3, the
+# runner's own. A line that cannot be used only warns, and only in that
+# repository's own job logs.
+get_job_units() {
+  local entry repository job units extra
+  # Windows line ends turn the whole list into one string.
+  if [[ $(declare -p GRM_JOB_WEIGHTS 2>/dev/null) != 'declare -a'* ]]; then
+    warning 'job-started: GRM_JOB_WEIGHTS is not a list, so no weights apply; check its brackets and line ends'
+    printf '%s\n' "$3"
+    return 0
+  fi
+  for entry in "${GRM_JOB_WEIGHTS[@]}"; do
+    read -r repository job units extra <<< "$entry"
+    [[ -n $repository && ${repository,,} == "${1,,}" ]] || continue
+    if ! is_uint "$units" || ((units == 0)) || [[ -n $extra ]]; then
+      warning "job-started: GRM_JOB_WEIGHTS: ignoring \"$entry\": not \"owner/repository job-id units\""
+      continue
+    fi
+    [[ $job == "$2" ]] || continue
+    if is_uint "$GRM_SLOTS_CAPACITY" && ((units > GRM_SLOTS_CAPACITY)); then
+      warning "job-started: GRM_JOB_WEIGHTS: \"$entry\" is above the capacity; using $GRM_SLOTS_CAPACITY"
+      units=$GRM_SLOTS_CAPACITY
+    fi
+    printf '%s\n' "$units"
+    return 0
+  done
+  printf '%s\n' "$3"
 }
 
 # WorkingDirectory is a path, not a systemd quoted string.
