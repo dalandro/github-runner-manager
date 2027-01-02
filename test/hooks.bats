@@ -21,6 +21,82 @@ load helpers
   has_record holding "$holder"
 }
 
+# A config with the GRM_JOB_WEIGHTS lines $@.
+write_job_weights() {
+  export GRM_CONFIG=$BATS_TEST_TMPDIR/config.env
+  { echo 'GRM_JOB_WEIGHTS=('; printf '  "%s"\n' "$@"; echo ')'; } > "$GRM_CONFIG"
+}
+
+# Runs the start hook for a new $holder as job $1 of org/repo-a, on a runner
+# installed with 2 units. Its output is in $output, its units in $units.
+start_weighted_job() {
+  start_holder
+  GRM_JOB_UNITS=2 GITHUB_REPOSITORY=org/repo-a GITHUB_JOB=$1 run "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  [ "$status" -eq 0 ]
+  units=$("$GRM_ROOT/bin/job-slots" status --raw | awk -v holder="$holder" '$3 == holder {print $7}')
+  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
+}
+
+@test "a job takes its weight from the config, other jobs the runner's units" {
+  write_job_weights 'org/repo-b lint 4' 'org/repo-a lint 1' 'org/repo-a build-apk 3'
+  start_weighted_job lint
+  [ "$units" -eq 1 ]
+  [[ $output != *'::warning::'* ]]
+  start_weighted_job build-apk
+  [ "$units" -eq 3 ]
+  for job in test lint-all LINT ''; do
+    start_weighted_job "$job"
+    [ "$units" -eq 2 ]
+  done
+}
+
+@test "a changed weight applies to the next job" {
+  write_job_weights 'org/repo-a lint 1'
+  start_weighted_job lint
+  [ "$units" -eq 1 ]
+  write_job_weights 'org/repo-a lint 3'
+  start_weighted_job lint
+  [ "$units" -eq 3 ]
+  : > "$GRM_CONFIG"
+  start_weighted_job lint
+  [ "$units" -eq 2 ]
+}
+
+@test "a weight that cannot be used warns, falls back and never fails the job" {
+  for line in 'org/repo-a lint 0' 'org/repo-a lint -1' 'org/repo-a lint two' 'org/repo-a lint 1.5' \
+    'org/repo-a lint' 'org/repo-a lint 1 2' 'org/repo-a lint x[0]'; do
+    write_job_weights "$line"
+    start_weighted_job lint
+    [ "$units" -eq 2 ]
+    [[ $output == *"::warning::job-started: GRM_JOB_WEIGHTS: ignoring \"$line\""* ]]
+  done
+}
+
+@test "a bad weight line leaves the others working and stays out of other repositories' logs" {
+  write_job_weights 'org/secret lint none' 'org/repo-a build-apk none' '' 'org/repo-a lint 1'
+  start_weighted_job lint
+  [ "$units" -eq 1 ]
+  [[ $output == *'org/repo-a build-apk none'* && $output != *org/secret* ]]
+}
+
+@test "the first of two lines for one job counts" {
+  write_job_weights 'org/repo-a lint 1' 'org/repo-a lint 3'
+  start_weighted_job lint
+  [ "$units" -eq 1 ]
+}
+
+@test "a job's own weight is what it parks, takes back and shows" {
+  write_job_weights 'org/repo-a maestro 3'
+  start_holder
+  GRM_JOB_UNITS=1 GITHUB_REPOSITORY=org/repo-a GITHUB_JOB=maestro "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
+  "$GRM_ROOT/bin/job-slots" park --holder "$holder"
+  run "$GRM_ROOT/bin/job-slots" status --raw
+  [[ $output == *"parked 1 $holder "*' 3 org/repo-a '* ]]
+  "$GRM_ROOT/bin/job-slots" unpark --holder "$holder"
+  GRM_SYSTEMCTL=true run "$GRM_ROOT/bin/grm-status" --json
+  [[ $output == *'"kind": "holding", "ticket": 1, "holder_pid": '"$holder"', "units": 3,'* ]]
+}
+
 # Runs the start hook for $holder with the variables a pull request job sees.
 start_pull_request_job() {
   GRM_JOB_UNITS=1 GITHUB_REPOSITORY=org/repo-a GITHUB_WORKFLOW='CI checks' GITHUB_JOB=test \
@@ -259,80 +335,4 @@ make_flyctl_cache() {
   PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
   [ -d "$RUNNER_TOOL_CACHE/flyctl/0.5.9" ]
   ! has_record holding "$holder"
-}
-
-# A config with the GRM_JOB_WEIGHTS lines $@.
-write_job_weights() {
-  export GRM_CONFIG=$BATS_TEST_TMPDIR/config.env
-  { echo 'GRM_JOB_WEIGHTS=('; printf '  "%s"\n' "$@"; echo ')'; } > "$GRM_CONFIG"
-}
-
-# Runs the start hook for a new $holder as job $1 of org/repo-a, on a runner
-# installed with 2 units. Its output is in $output, its units in $units.
-start_weighted_job() {
-  start_holder
-  GRM_JOB_UNITS=2 GITHUB_REPOSITORY=org/repo-a GITHUB_JOB=$1 run "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
-  [ "$status" -eq 0 ]
-  units=$("$GRM_ROOT/bin/job-slots" status --raw | awk -v holder="$holder" '$3 == holder {print $7}')
-  "$GRM_ROOT/hooks/job-completed.sh" --holder "$holder"
-}
-
-@test "a job takes its weight from the config, other jobs the runner's units" {
-  write_job_weights 'org/repo-b lint 4' 'org/repo-a lint 1' 'org/repo-a build-apk 3'
-  start_weighted_job lint
-  [ "$units" -eq 1 ]
-  [[ $output != *'::warning::'* ]]
-  start_weighted_job build-apk
-  [ "$units" -eq 3 ]
-  for job in test lint-all LINT ''; do
-    start_weighted_job "$job"
-    [ "$units" -eq 2 ]
-  done
-}
-
-@test "a changed weight applies to the next job" {
-  write_job_weights 'org/repo-a lint 1'
-  start_weighted_job lint
-  [ "$units" -eq 1 ]
-  write_job_weights 'org/repo-a lint 3'
-  start_weighted_job lint
-  [ "$units" -eq 3 ]
-  : > "$GRM_CONFIG"
-  start_weighted_job lint
-  [ "$units" -eq 2 ]
-}
-
-@test "a weight that cannot be used warns, falls back and never fails the job" {
-  for line in 'org/repo-a lint 0' 'org/repo-a lint -1' 'org/repo-a lint two' 'org/repo-a lint 1.5' \
-    'org/repo-a lint' 'org/repo-a lint 1 2' 'org/repo-a lint x[0]'; do
-    write_job_weights "$line"
-    start_weighted_job lint
-    [ "$units" -eq 2 ]
-    [[ $output == *"::warning::job-started: GRM_JOB_WEIGHTS: ignoring \"$line\""* ]]
-  done
-}
-
-@test "a bad weight line leaves the others working and stays out of other repositories' logs" {
-  write_job_weights 'org/secret lint none' 'org/repo-a build-apk none' '' 'org/repo-a lint 1'
-  start_weighted_job lint
-  [ "$units" -eq 1 ]
-  [[ $output == *'org/repo-a build-apk none'* && $output != *org/secret* ]]
-}
-
-@test "the first of two lines for one job counts" {
-  write_job_weights 'org/repo-a lint 1' 'org/repo-a lint 3'
-  start_weighted_job lint
-  [ "$units" -eq 1 ]
-}
-
-@test "a job's own weight is what it parks, takes back and shows" {
-  write_job_weights 'org/repo-a maestro 3'
-  start_holder
-  GRM_JOB_UNITS=1 GITHUB_REPOSITORY=org/repo-a GITHUB_JOB=maestro "$GRM_ROOT/hooks/job-started.sh" --holder "$holder"
-  "$GRM_ROOT/bin/job-slots" park --holder "$holder"
-  run "$GRM_ROOT/bin/job-slots" status --raw
-  [[ $output == *"parked 1 $holder "*' 3 org/repo-a '* ]]
-  "$GRM_ROOT/bin/job-slots" unpark --holder "$holder"
-  GRM_SYSTEMCTL=true run "$GRM_ROOT/bin/grm-status" --json
-  [[ $output == *'"kind": "holding", "ticket": 1, "holder_pid": '"$holder"', "units": 3,'* ]]
 }
