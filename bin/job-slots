@@ -215,6 +215,10 @@ while :; do
     else
       log_event admit "$name" "ticket $ticket, $weight units after $((now - started))s; used $((used + units))/$GRM_SLOTS_CAPACITY"
     fi
+    if [[ $command == acquire ]]; then
+      cpu=$(get_unit_cpu "$holder")
+      note_job "$holder" "waited slots $(get_uptime)" "units $units" ${cpu:+"cpu $cpu"}
+    fi
     notice "job-slots: admitted $holder ($units units); used $((used + units))/$GRM_SLOTS_CAPACITY"
     exit 0
   fi

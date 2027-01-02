@@ -62,3 +62,5 @@ find_lock_holders_for() {
   # shellcheck source=lib/common.sh
   (source "$GRM_ROOT/lib/common.sh"; find_lock_holders "$1")
 }
+
+is_locked() { [[ -n $(find_lock_holders_for "$1") ]]; }
