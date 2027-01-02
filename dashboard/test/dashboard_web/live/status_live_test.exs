@@ -588,7 +588,7 @@ defmodule DashboardWeb.StatusLiveTest do
     assert has_element?(view, "#disk-available", "Free on the GRM_DISK_PATH disk")
   end
 
-  test "low space on the Windows drive is named and amber, without a path", %{conn: conn} do
+  test "low space on the Windows drive is named and amber", %{conn: conn} do
     status =
       Fixtures.idle_status(fn document ->
         document
@@ -597,7 +597,7 @@ defmodule DashboardWeb.StatusLiveTest do
       end)
 
     start_poller(stub({:ok, status}))
-    {:ok, view, html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/")
 
     assert has_element?(view, "#verdict.verdict-warning", "Nothing running, disk space low")
     assert has_element?(view, "#disk-available", "Free on the Windows drive")
